@@ -1,0 +1,102 @@
+package com.ringconnect.app
+
+import android.bluetooth.*
+import android.content.Context
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import com.ringconnect.app.ble.*
+import com.ringconnect.app.data.DiagnosticLog
+import com.ringconnect.app.protocol.*
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBluetoothGatt
+import java.util.UUID
+
+/** Runs the real Bluetooth client against a simulated ring, on Android versions with the old and new Bluetooth calls. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30, 34])
+class FakeRingTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val adapter = context.getSystemService(BluetoothManager::class.java).adapter.also { shadowOf(it).setEnabled(true) }
+    private val address = "AA:BB:CC:00:11:22"
+    private val log = DiagnosticLog()
+    private fun uuid(s: String) = UUID.fromString("$s-7333-be46-b7ae-689e71722bd5")
+    private val writes = mutableListOf<String>()
+
+    private fun service(first: String): BluetoothGattService {
+        val s = BluetoothGattService(uuid(first), BluetoothGattService.SERVICE_TYPE_PRIMARY)
+        for ((n, p) in listOf("1" to 0x28, "3" to 0x10)) {
+            val c = BluetoothGattCharacteristic(uuid(first.dropLast(1) + n), p, 0x11)
+            c.addDescriptor(BluetoothGattDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"), 0x11))
+            s.addCharacteristic(c)
+        }
+        return s
+    }
+
+    /** Runs [block] while playing the ring's side of the conversation. */
+    private fun <T> withFakeRing(serviceId: String, reply: (Frame) -> List<Frame>, block: suspend (RingClient) -> T): T {
+        val client = RingClient(context, log)
+        val service = service(serviceId)
+        val result = CoroutineScope(Dispatchers.Default).async { try { block(client) } finally { client.close() } }
+        var gatt: BluetoothGatt? = null
+        val handled = mutableSetOf<Int>()
+        val deadline = System.currentTimeMillis() + 20_000
+        while (!result.isCompleted) {
+            check(System.currentTimeMillis() < deadline) { "stuck:\n${log.text()}" }
+            shadowOf(Looper.getMainLooper()).idle()
+            val g = shadowOf(adapter.getRemoteDevice(address)).bluetoothGatts.lastOrNull()
+            if (g != null && g !== gatt) {
+                gatt = g
+                val shadow = shadowOf(g) as ShadowBluetoothGatt
+                shadow.addDiscoverableService(service)
+                shadow.gattCallback.onConnectionStateChange(g, 0, BluetoothProfile.STATE_CONNECTED)
+            }
+            val sent = log.text().lines().filter { " > " in it }.map { it.substringAfter(" > ") }
+            sent.forEachIndexed { i, hex ->
+                if (handled.add(i)) {
+                    writes += hex
+                    Thread.sleep(30) // Let the client see its write confirmed first.
+                    val frame = FrameAssembler().append(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()).single()
+                    val c = service.characteristics.last()
+                    for (chunk in reply(frame).flatMap { it.encode().toList() }.chunked(20)) {
+                        val v = chunk.toByteArray()
+                        val callback = (shadowOf(gatt) as ShadowBluetoothGatt).gattCallback
+                        @Suppress("DEPRECATION")
+                        if (android.os.Build.VERSION.SDK_INT >= 33) callback.onCharacteristicChanged(gatt!!, c, v)
+                        else { c.value = v; callback.onCharacteristicChanged(gatt!!, c) }
+                    }
+                }
+            }
+            Thread.sleep(5)
+        }
+        return runBlocking { result.await() }
+    }
+
+    @Test fun fullHeartRateSync() {
+        val body = ByteArray(6 * 40) { (it % 250).toByte() }
+        val (info, history) = withFakeRing("be940000", { f ->
+            when (f.group to f.command) {
+                2 to 0 -> listOf(Frame(2, 0, byteArrayOf(1, 0, 32, 2, 0, 87)))
+                5 to 6 -> listOf(Frame(5, 6, byteArrayOf(40, 0, 2, 0, 0, 0, -16, 0, 0, 0)),
+                    Frame(5, 0x15, body.copyOf(120)), Frame(5, 0x15, body.copyOfRange(120, 240)),
+                    Frame(5, 0x80, byteArrayOf(2, 0, -16, 0, 0, 0)))
+                else -> emptyList()
+            }
+        }) { c -> c.connect(address); assertTrue(c.isSupported()); c.openSession(); c.deviceInfo() to c.history(HistoryKind.HEART) }
+        assertEquals(DeviceInfo("2.32", 87), info)
+        assertArrayEquals(body, (history as HistoryDownload.State.Done).data)
+        assertTrue("> 0580070000" in log.text().lines().last { " > " in it }) // The download was acknowledged.
+    }
+
+    @Test fun unknownRingIsNeverWrittenTo() {
+        val supported = withFakeRing("ab340000", { emptyList() }) { c -> c.connect(address); c.isSupported() }
+        assertFalse(supported)
+        assertTrue(writes.isEmpty())
+        assertTrue("service ab340000" in log.text())
+    }
+}

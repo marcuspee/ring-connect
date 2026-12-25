@@ -1,0 +1,19 @@
+# Private health data and device identifiers. Never commit.
+/captures/
+*btsnoop*
+*.cfa
+*.pcap
+*.pcapng
+*.log
+gatt_dump*
+bugreport*
+dump*.zip
+
+# Build output
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+*.keystore
+.idea/
