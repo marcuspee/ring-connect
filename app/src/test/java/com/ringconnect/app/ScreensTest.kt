@@ -96,6 +96,15 @@ class ScreensTest {
         c.pause().stop().destroy()
     }
 
+    @Test fun appIcon() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val icon = context.getDrawable(R.mipmap.ic_launcher) as android.graphics.drawable.AdaptiveIconDrawable
+        org.junit.Assert.assertNotNull(icon.monochrome)
+        val b = Bitmap.createBitmap(384, 384, Bitmap.Config.ARGB_8888)
+        icon.setBounds(0, 0, 384, 384); icon.draw(Canvas(b))
+        File("build/screens").apply { mkdirs() }.resolve("icon.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test fun day() = draw("day", state, Tab.DAY)
     @Test @Config(qualifiers = "w400dp-h1500dp-night-xhdpi") fun dayDark() = draw("day-dark", state.copy(color = RingColor.BLACK), Tab.DAY)
     @Test fun trends() = draw("trends", state, Tab.TRENDS)

@@ -42,6 +42,7 @@ Version 0.6.0, the first public release. The user reported that everything works
 - Ring tab: tapping the top tile opens the Ring settings pop-up (color, clock, background sync, remove). Health Connect has a Review data sent pop-up that must always stay reachable.
 - Light: white tiles on a blue-gray background. Dark: near black with a deep purple tint and cyan accents. The bottom bar has its own tint so it stands apart from the tiles.
 - Colors are in `ui/App.kt`, and chart colors in `ui/Charts.kt`. Check every UI change in the pictures the tests draw, in light and dark.
+- App icon: a white ring, the Ring tab shape, on a cyan to purple gradient (`ic_launcher_ring.xml`, `ic_launcher_background.xml`). The user chose it.
 - The ring photos are in `app/src/main/res/drawable-nodpi/`. They are product photos supplied by the user, not original artwork.
 - New data shown in the app should also be added to `HealthPoint` in `health/HealthConnect.kt` and to the manifest, if Health Connect has a type for it.
 
