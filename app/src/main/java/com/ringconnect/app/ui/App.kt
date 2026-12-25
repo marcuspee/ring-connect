@@ -8,8 +8,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ringconnect.app.R
+import com.ringconnect.app.RingColor
 import com.ringconnect.app.UiState
 import com.ringconnect.app.ble.FoundRing
 import com.ringconnect.app.data.*
@@ -22,10 +25,12 @@ class Actions(
     val showTrend: (Int) -> Unit = {}, val forget: () -> Unit = {}, val deleteData: () -> Unit = {},
     val setHealth: (Boolean) -> Unit = {}, val shareCsv: () -> Unit = {}, val shareLog: () -> Unit = {},
     val dismissMessage: () -> Unit = {}, val setAutoSync: (Boolean) -> Unit = {},
-    val testClock: (ClockFormat) -> Unit = {}, val checkClock: (Boolean) -> Unit = {},
+    val setClock: () -> Unit = {}, val setColor: (RingColor) -> Unit = {},
 )
 
-enum class Tab(val title: String, val symbol: String) { DAY("Day", "●"), TRENDS("Trends", "▮"), RING("Ring", "○") }
+enum class Tab(val title: String, val icon: Int, val size: Int = 24) {
+    DAY("Day", R.drawable.ic_day), TRENDS("Trends", R.drawable.ic_trends), RING("Ring", R.drawable.ic_ring_tab, 30)
+}
 
 private val light = lightColorScheme(
     primary = Color(0xFF1B64BE), background = Color(0xFFF9F9F9), surface = Color(0xFFF9F9F9), surfaceContainer = Color.White,
@@ -49,7 +54,10 @@ fun App(state: UiState, actions: Actions, initial: Tab = if (state.ring == null)
             bottomBar = {
                 NavigationBar {
                     Tab.entries.forEach { t ->
-                        NavigationBarItem(tab == t, { tab = t }, icon = { Text(t.symbol) }, label = { Text(t.title) })
+                        NavigationBarItem(tab == t, { tab = t }, icon = {
+                            // One height for every tab, so the labels line up.
+                            Box(Modifier.height(30.dp), Alignment.Center) { Icon(painterResource(t.icon), null, Modifier.size(t.size.dp)) }
+                        }, label = { Text(t.title) })
                     }
                 }
             },
@@ -120,7 +128,8 @@ private fun LazyListScope.day(state: UiState, actions: Actions, openRing: () -> 
     } else item("sync") {
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                RingImage(state.color)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(state.ring.name, style = MaterialTheme.typography.titleMedium)
                     Note(listOfNotNull(
                         state.battery?.let { "Battery $it%" },
@@ -251,11 +260,21 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
     } else {
         item("ring") {
             var confirm by remember { mutableStateOf(false) }
-            Panel(state.ring.name) {
-                Note(listOfNotNull(state.battery?.let { "Battery $it%" }, state.firmware?.let { "Firmware $it" }).joinToString("  ·  ").ifEmpty { "Sync to read the battery level" })
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RingImage(state.color)
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(state.ring.name, style = MaterialTheme.typography.titleMedium)
+                        Note(listOfNotNull(state.battery?.let { "Battery $it%" }, state.firmware?.let { "Firmware $it" }).joinToString("  ·  ").ifEmpty { "Sync to read the battery level" })
+                    }
+                }
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(actions.sync, enabled = state.busy == null) { Text("Sync") }
-                    TextButton({ confirm = true }, enabled = state.busy == null && state.clockTest == null) { Text("Remove ring") }
+                    TextButton({ confirm = true }, enabled = state.busy == null) { Text("Remove ring") }
+                }
+                Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    Note("Ring color")
+                    RingColor.entries.forEach { c -> FilterChip(state.color == c, { actions.setColor(c) }, label = { Text(c.label) }) }
                 }
             }
             if (confirm) Confirm("Remove this ring?", "Data already on this phone is kept.", "Remove", { confirm = false }, actions.forget)
@@ -276,10 +295,12 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
                 }
             }
         }
-        if (state.newestReading != null && state.lastSync != null) item("clock") {
-            Panel("Ring clock") { Note(clockCheck(state.newestReading, state.lastSync, ::clock)) }
+        item("clock") {
+            Panel("Ring clock") {
+                Note(clockNote(state))
+                OutlinedButton(actions.setClock, Modifier.padding(top = 12.dp), enabled = state.busy == null) { Text("Set ring clock") }
+            }
         }
-        if (state.lastSync != null) item("clocktest") { ClockTestPanel(state, actions) }
         item("measure") {
             Panel("Measure now") {
                 if (state.liveLabel != null) {
@@ -327,29 +348,21 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
     }
 }
 
+/** The picture of the ring, in the color chosen on the Ring tab. */
 @Composable
-private fun ClockTestPanel(state: UiState, actions: Actions) = Panel("Clock test") {
-    var ask by remember { mutableStateOf<ClockFormat?>(null) }
-    if (state.clockTest != null) {
-        Note("Testing option ${state.clockTest.option}. The ring's clock may be an hour ahead, and syncing is paused. " +
-            "Keep the ring on, wait up to 30 minutes for a new reading, then check.")
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ actions.checkClock(false) }, enabled = state.busy == null) { Text("Check now") }
-            TextButton({ actions.checkClock(true) }, enabled = state.busy == null) { Text("End test") }
-        }
-    } else {
-        Note("Finds out how to set the ring's clock. Try option A first, and only try B if A doesn't work.")
-        state.clockResult?.let { Text(it, Modifier.padding(top = 8.dp)) }
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ClockFormat.entries.forEach { f ->
-                OutlinedButton({ ask = f }, enabled = state.busy == null) { Text("Test option ${f.option}") }
-            }
-        }
-    }
-    ask?.let { f ->
-        Confirm("Test option ${f.option}?", "This syncs, moves the ring's clock an hour ahead, takes a heart rate reading, then sets the clock back. " +
-            "Wear the ring and stay close for about 2 minutes. If it goes wrong, opening the Health Ring app should fix the clock.",
-            "Start test", { ask = null }) { actions.testClock(f) }
+private fun RingImage(color: RingColor) = Image(
+    painterResource(if (color == RingColor.SILVER) R.drawable.ring_silver else R.drawable.ring_black),
+    contentDescription = "${color.label} ring", Modifier.size(72.dp),
+)
+
+/** The ring only shows its clock through new readings, so there's nothing to check just after setting it. */
+private fun clockNote(state: UiState): String {
+    val set = state.clockSet
+    val synced = state.lastSync
+    return when {
+        set != null && (synced == null || synced < set + 35 * 60) -> "Set to this phone's time ${whenText(set)}. Sync again after about 35 minutes to check it."
+        state.newestReading != null && synced != null -> clockCheck(state.newestReading, synced, ::clock)
+        else -> "Sync to check the ring's clock."
     }
 }
 

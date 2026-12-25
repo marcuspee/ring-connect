@@ -165,8 +165,8 @@ class RingClient(private val context: Context, private val log: DiagnosticLog) {
     }
 
     /** Returns the ring's answer, where 0 means accepted, or null if it didn't answer. */
-    suspend fun setClock(format: ClockFormat, time: LocalDateTime): Int? {
-        send(Commands.setClock(format, time))
+    suspend fun setClock(time: LocalDateTime): Int? {
+        send(Commands.setClock(time))
         return withTimeoutOrNull(5_000) {
             for (f in frames) {
                 if (f.group == Commands.GROUP_SETTING && f.command == 0) return@withTimeoutOrNull if (f.payload.isEmpty()) 0 else f.payload.u8(0)

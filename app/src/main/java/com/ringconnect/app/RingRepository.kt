@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 
 class RingApp : Application() {
@@ -29,8 +30,6 @@ class RingRepository(private val context: Context) {
     val changes = _changes.asStateFlow()
 
     val ring get() = prefs.getString("address", null)?.let { PairedRing(it, prefs.getString("name", null) ?: "Ring") }
-    /** The format being tested while the ring's clock is deliberately an hour ahead. No syncing until it's finished. */
-    val clockTest get() = prefs.getString("clockTest", null)?.let { ClockFormat.valueOf(it) }
     val lastSync get() = prefs.getLong("lastSync", 0).takeIf { it > 0 }
 
     var autoSync: Boolean
@@ -58,7 +57,6 @@ class RingRepository(private val context: Context) {
 
     /** Downloads everything on the ring, saves it, and updates Health Connect if that's on. Returns a summary to show. */
     suspend fun sync(address: String, progress: (String) -> Unit = {}): String = withRing(address) { client ->
-        if (clockTest != null) throw RingException("Finish the clock test on the Ring tab first.")
         client.openSession()
         client.deviceInfo()?.let {
             prefs.edit().putInt("battery", it.batteryPercent ?: -1).putString("firmware", it.firmware).apply()
@@ -98,11 +96,25 @@ class RingRepository(private val context: Context) {
         }
     }
 
+    /** Sets the ring's clock to this phone's local time. */
+    suspend fun setClock(address: String): String = withRing(address) { client ->
+        client.openSession()
+        val reply = client.setClock(LocalDateTime.now())
+        when (reply) {
+            0 -> {
+                prefs.edit().putLong("clockSet", Instant.now().epochSecond).apply()
+                "The ring's clock is set to this phone's time."
+            }
+            null -> "The ring didn't confirm the new time. Try again."
+            else -> "The ring refused the new time (code %02X).".format(reply)
+        }
+    }
+
     /** One hourly attempt. Failure is normal when the ring is out of range, so it is only noted. */
     suspend fun backgroundSync() {
         val address = ring?.address ?: return
         val last = lastSync ?: return
-        if (!autoSync || clockTest != null || lock.isLocked || Instant.now().epochSecond - last in 0 until 15 * 60) return
+        if (!autoSync || lock.isLocked || Instant.now().epochSecond - last in 0 until 15 * 60) return
         log.add("background sync")
         val error = try {
             withTimeout(4 * 60_000L) { sync(address) }.takeIf { it.startsWith("Synced, but") }
@@ -119,7 +131,7 @@ class RingRepository(private val context: Context) {
         _changes.update { it + 1 }
     }
 
-    /** The ring keeps readings from a clock test, stamped with the wrong time, so they have to be skipped every time. */
+    /** Version 0.4.0 had a clock test. The ring still holds its readings, stamped with the wrong time, so they have to be skipped every time. */
     private fun withoutTestReadings(kind: HistoryKind, data: ByteArray): ByteArray {
         val ignored = prefs.getStringSet("ignored", emptySet())!!
         if (kind == HistoryKind.SLEEP || ignored.isEmpty()) return data
@@ -159,3 +171,16 @@ val HistoryKind.label get() = when (this) {
     HistoryKind.HEART -> "heart rate"
     HistoryKind.VITALS -> "blood oxygen"
 }
+
+/** Splits a download into records. Sleep records vary in length and can't be split this way. */
+fun HistoryKind.split(data: ByteArray): List<ByteArray> {
+    val size = when (this) {
+        HistoryKind.STEPS -> Records.STEP_SIZE
+        HistoryKind.HEART -> Records.HEART_SIZE
+        HistoryKind.VITALS -> Records.VITALS_SIZE
+        HistoryKind.SLEEP -> error("variable length")
+    }
+    return (0 until data.size / size).map { data.copyOfRange(it * size, (it + 1) * size) }
+}
+
+fun HistoryKind.key(record: ByteArray) = "$name:${record.hex()}"

@@ -44,11 +44,11 @@ class FakeRingTest {
         return playRing(serviceId, reply, log) { try { block(client) } finally { client.close() } }
     }
 
-    private fun <T> playRing(serviceId: String, reply: (Frame) -> List<Frame>, log: DiagnosticLog, skip: Int = 0, block: suspend () -> T): T {
+    private fun <T> playRing(serviceId: String, reply: (Frame) -> List<Frame>, log: DiagnosticLog, block: suspend () -> T): T {
         val service = service(serviceId)
         val result = CoroutineScope(Dispatchers.Default).async { block() }
-        var gatt: BluetoothGatt? = shadowOf(adapter.getRemoteDevice(address)).bluetoothGatts.lastOrNull()
-        val handled = (0 until skip).toMutableSet()
+        var gatt: BluetoothGatt? = null
+        val handled = mutableSetOf<Int>()
         val deadline = System.currentTimeMillis() + 20_000
         while (!result.isCompleted) {
             check(System.currentTimeMillis() < deadline) { "stuck:\n${log.text()}" }
@@ -153,94 +153,43 @@ class FakeRingTest {
         assertTrue("service ab340000" in log.text())
     }
 
-    /** A ring with a clock that understands one format, and stores a reading when measured. */
-    private inner class ClockRing(val understands: ClockFormat?, val refuses: Boolean = false, val stores: Boolean = true) {
-        val noon: java.time.LocalDateTime = java.time.LocalDate.now().minusDays(1).atTime(12, 0)
-        var shift = 0L // How far its clock is from the phone's.
-        var data = record(-600)
-        fun record(offset: Long) = u32(noon.toEpochSecond(java.time.ZoneOffset.UTC) - RingClock.EPOCH_2000 + offset) + byteArrayOf(0, 70)
-        fun reply(f: Frame): List<Frame> = when (f.group to f.command) {
-            1 to 0 -> {
-                for (s in listOf(0L, 3600L)) if (understands != null && f.payload.contentEquals(Commands.setClock(understands, noon.plusSeconds(s)).payload)) shift = s
-                listOf(Frame(1, 0, byteArrayOf(if (refuses) -4 else 0)))
-            }
-            3 to 0x2F -> { if (stores && f.payload[0] == 1.toByte()) data += record(shift); emptyList() }
-            5 to 6 -> listOf(Frame(5, 6, byteArrayOf(1, 0)), Frame(5, 0x15, data), Frame(5, 0x80, byteArrayOf(1, 0) + u32(data.size.toLong())))
-            5 to 0x80 -> emptyList()
-            else -> listOf(Frame(f.group, f.command, byteArrayOf(0, 0)))
-        }
-    }
-
     private fun repoWithRing() = (context as RingApp).repository.also {
         it.prefs.edit().putString("address", address).putLong("lastSync", 1).apply()
     }
 
-    private fun clockTest(ring: ClockRing, format: ClockFormat): RingRepository {
+    @Test fun setsClockToPhoneTimeAndNothingElse() {
         val repo = repoWithRing()
-        val tester = ClockTester(repo, measureMillis = 200) { ring.noon }
-        playRing("be940000", ring::reply, repo.log, skip = repo.log.text().lines().count { " > " in it }) { tester.start(address, format) }
-        return repo
+        val before = java.time.LocalDateTime.now().withNano(0)
+        var sent = ByteArray(0)
+        val message = playRing("be940000", { f -> sent = f.payload; listOf(Frame(1, 0, byteArrayOf(0))) }, repo.log) { repo.setClock(address) }
+        assertEquals("The ring's clock is set to this phone's time.", message)
+        val set = java.time.LocalDateTime.of(sent.u16(0), sent.u8(2), sent.u8(3), sent.u8(4), sent.u8(5), sent.u8(6))
+        assertFalse(set.isBefore(before) || set.isAfter(java.time.LocalDateTime.now()))
+        assertTrue(repo.prefs.getLong("clockSet", 0) > 0)
+        assertEquals(1, writes.size)
+        assertTrue(writes.single().startsWith("0100"))
     }
 
-    @Test fun clockTestFindsWorkingFormatAndSetsClockBack() {
-        for (format in ClockFormat.entries) {
-            val ring = ClockRing(understands = format)
-            val repo = clockTest(ring, format)
-            assertTrue(repo.prefs.getString("clockResult", "")!!, "It works" in repo.prefs.getString("clockResult", "")!!)
-            assertNull(repo.clockTest)
-            assertEquals(0L, ring.shift)
-            assertEquals(1, repo.prefs.getStringSet("ignored", null)!!.count { it.endsWith(HistoryKind.HEART.key(ring.record(3600)).substringAfter(":")) })
-        }
-    }
-
-    @Test fun clockTestReportsRefusalAndNoEffect() {
-        var repo = clockTest(ClockRing(null, refuses = true), ClockFormat.SECONDS)
-        assertTrue("refused it (code FC)" in repo.prefs.getString("clockResult", "")!!)
-        repo = clockTest(ClockRing(understands = ClockFormat.FIELDS), ClockFormat.SECONDS)
-        assertTrue("no effect" in repo.prefs.getString("clockResult", "")!!)
-        assertNull(repo.clockTest)
-        assertNull(repo.prefs.getStringSet("ignored", null))
-    }
-
-    @Test fun wrongTimeTurnsBackgroundSyncOff() {
-        val ring = ClockRing(null)
+    @Test fun refusedClockIsReported() {
         val repo = repoWithRing()
+        val message = playRing("be940000", { listOf(Frame(1, 0, byteArrayOf(-4))) }, repo.log) { repo.setClock(address) }
+        assertEquals("The ring refused the new time (code FC).", message)
+        assertEquals(0L, repo.prefs.getLong("clockSet", 0))
+    }
+
+    @Test fun oldClockTestReadingsStayOut() {
+        val repo = repoWithRing()
+        val at = java.time.LocalDateTime.now().minusHours(1).toEpochSecond(java.time.ZoneOffset.UTC) - RingClock.EPOCH_2000
+        val good = u32(at) + byteArrayOf(0, 70)
+        val misdated = u32(at + 600) + byteArrayOf(0, 75)
+        repo.prefs.edit().putStringSet("ignored", setOf(HistoryKind.HEART.key(misdated))).apply()
         playRing("be940000", { f ->
-            if (f.group == 1) ring.shift = -11 * 3600L
-            ring.reply(f)
-        }, repo.log) { ClockTester(repo, measureMillis = 200) { ring.noon }.start(address, ClockFormat.SECONDS) }
-        val result = repo.prefs.getString("clockResult", "")!!
-        assertTrue(result, "about 11 h 0 min behind this phone" in result)
-        assertFalse(repo.autoSync)
-        assertEquals(1, repo.prefs.getStringSet("ignored", null)!!.size)
-    }
-
-    @Test fun unfinishedClockTestPausesSyncUntilEnded() {
-        val ring = ClockRing(ClockFormat.SECONDS, stores = false)
-        val repo = clockTest(ring, ClockFormat.SECONDS)
-        assertEquals(ClockFormat.SECONDS, repo.clockTest)
-        assertEquals(3600L, ring.shift)
-        val before = repo.log.text()
-        runBlocking { repo.prefs.edit().putLong("lastSync", 1).apply(); repo.backgroundSync() }
-        assertEquals(before, repo.log.text())
-        ring.data += ring.record(3600) // The ring takes its own reading later.
-        val sentBefore = repo.log.text().lines().count { " > " in it }
-        playRing("be940000", ring::reply, repo.log, skip = sentBefore) { ClockTester(repo, measureMillis = 200) { ring.noon }.resume(address, false) }
-        assertTrue("It works" in repo.prefs.getString("clockResult", "")!!)
-        assertEquals(0L, ring.shift)
-        // The misdated reading is still on the ring, but a normal sync leaves it out.
-        playRing("be940000", ring::reply, repo.log, skip = repo.log.text().lines().count { " > " in it }) { repo.sync(address) }
-        assertEquals(1, repo.store.heart(0, Long.MAX_VALUE).size)
-    }
-
-    @Test fun clockOutcomes() {
-        val sent = 1_000_000L; val now = sent + 60
-        fun o(vararg t: Long, at: Long = now) = ClockTester.evaluate(t.toList(), sent, at)
-        assertEquals(ClockTester.Outcome.WAITING, o())
-        assertEquals(ClockTester.Outcome.WORKED, o(now + 3590))
-        assertEquals(ClockTester.Outcome.NO_EFFECT, o(now - 10))
-        assertEquals(ClockTester.Outcome.WRONG_TIME, o(now - 11 * 3600))
-        assertEquals(ClockTester.Outcome.WRONG_TIME, o(now + 11 * 3600))
-        assertEquals(ClockTester.Outcome.UNCLEAR, o(sent + 3700, at = sent + 4000))
+            when (f.group to f.command) {
+                5 to 6 -> listOf(Frame(5, 6, byteArrayOf(2, 0)), Frame(5, 0x15, good + misdated), Frame(5, 0x80, byteArrayOf(1, 0, 12, 0)))
+                5 to 0x80 -> emptyList()
+                else -> listOf(Frame(f.group, f.command, byteArrayOf(0, 0)))
+            }
+        }, repo.log) { repo.sync(address) }
+        assertEquals(listOf(70), repo.store.heart(0, Long.MAX_VALUE).map { it.bpm })
     }
 }

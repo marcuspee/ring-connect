@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.*
 import java.io.File
 import java.time.*
 
+enum class RingColor(val label: String) { SILVER("Silver"), BLACK("Black") }
+
 data class PairedRing(val address: String, val name: String)
 
 data class UiState(
@@ -44,9 +46,9 @@ data class UiState(
     val autoError: String? = null,
     /** Time the ring gave its newest heart reading at the last sync. */
     val newestReading: Long? = null,
-    /** Set while a clock test is waiting for a reading. */
-    val clockTest: ClockFormat? = null,
-    val clockResult: String? = null,
+    /** When the app last set the ring's clock. */
+    val clockSet: Long? = null,
+    val color: RingColor = RingColor.SILVER,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -74,8 +76,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         newestReading = prefs.getLong("newestReading", 0).takeIf { it > 0 },
         autoSync = repository.autoSync,
         autoTime = prefs.getLong("autoTime", 0).takeIf { it > 0 },
-        clockTest = repository.clockTest,
-        clockResult = prefs.getString("clockResult", null),
+        clockSet = prefs.getLong("clockSet", 0).takeIf { it > 0 },
+        color = RingColor.entries.find { it.name == prefs.getString("color", null) } ?: RingColor.SILVER,
         autoError = prefs.getString("autoError", null),
     )
 
@@ -128,7 +130,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun forget() {
         val ignored = prefs.getStringSet("ignored", emptySet())
-        prefs.edit().clear().putStringSet("ignored", ignored).apply()
+        prefs.edit().clear().putStringSet("ignored", ignored).putString("color", _state.value.color.name).apply()
         repository.updateSchedule()
         _state.update { it.withPrefs().copy(healthEnabled = false) }
     }
@@ -146,14 +148,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun testClock(format: ClockFormat) {
+    fun setClock() {
         val ring = _state.value.ring ?: return
-        withRing("Connecting") { say(ClockTester(repository).start(ring.address, format, ::busy)) }
+        withRing("Setting the clock") { say(repository.setClock(ring.address)) }
     }
 
-    fun checkClock(end: Boolean) {
-        val ring = _state.value.ring ?: return
-        withRing("Checking the clock") { say(ClockTester(repository).resume(ring.address, end)) }
+    fun setColor(color: RingColor) {
+        prefs.edit().putString("color", color.name).apply()
+        refresh()
     }
 
     fun setAutoSync(on: Boolean) {

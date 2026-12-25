@@ -46,10 +46,10 @@ fun clockCheck(newest: Long, synced: Long, time: (Long) -> String): String {
     val age = (synced - newest) / 60
     fun span(minutes: Long) = if (minutes < 60) "$minutes min" else if (minutes < 2880) "${minutes / 60} h ${minutes % 60} min" else "${minutes / 1440} days"
     return when {
-        age <= -2 -> "The ring's clock is at least ${span(-age)} ahead of this phone. Open the Health Ring app once to set it."
+        age <= -2 -> "The ring's clock is at least ${span(-age)} ahead of this phone. Set it below."
         age <= 45 -> "The ring's clock looks right, to within about 30 minutes. Its newest reading was at ${time(newest)}."
         else -> "The ring's newest reading was ${span(age)} old at the last sync. That's normal if you weren't wearing it. " +
-            "If you were, its clock may be slow: open the Health Ring app once to set it."
+            "If you were, its clock may be slow: set it below."
     }
 }
 
