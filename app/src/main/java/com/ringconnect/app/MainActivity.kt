@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
                     forget = model::forget,
                     deleteData = { model.deleteData() },
                     setAutoSync = model::setAutoSync,
+                    testClock = { format -> withBluetooth { model.testClock(format) } },
+                    checkClock = { end -> withBluetooth { model.checkClock(end) } },
                     setHealth = { on -> if (on) health.launch(HealthConnect.permissions) else model.disableHealth() },
                     shareCsv = { model.shareCsv(this) },
                     shareLog = { model.shareLog(this) },

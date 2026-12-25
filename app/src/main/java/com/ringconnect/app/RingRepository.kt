@@ -29,6 +29,8 @@ class RingRepository(private val context: Context) {
     val changes = _changes.asStateFlow()
 
     val ring get() = prefs.getString("address", null)?.let { PairedRing(it, prefs.getString("name", null) ?: "Ring") }
+    /** The format being tested while the ring's clock is deliberately an hour ahead. No syncing until it's finished. */
+    val clockTest get() = prefs.getString("clockTest", null)?.let { ClockFormat.valueOf(it) }
     val lastSync get() = prefs.getLong("lastSync", 0).takeIf { it > 0 }
 
     var autoSync: Boolean
@@ -56,6 +58,7 @@ class RingRepository(private val context: Context) {
 
     /** Downloads everything on the ring, saves it, and updates Health Connect if that's on. Returns a summary to show. */
     suspend fun sync(address: String, progress: (String) -> Unit = {}): String = withRing(address) { client ->
+        if (clockTest != null) throw RingException("Finish the clock test on the Ring tab first.")
         client.openSession()
         client.deviceInfo()?.let {
             prefs.edit().putInt("battery", it.batteryPercent ?: -1).putString("firmware", it.firmware).apply()
@@ -69,8 +72,9 @@ class RingRepository(private val context: Context) {
             progress("Reading $label")
             when (val result = client.history(kind)) {
                 is HistoryDownload.State.Done -> {
-                    if (kind == HistoryKind.HEART) newest = Records.lastHeartTime(result.data, clock)
-                    val parsed = withContext(Dispatchers.IO) { save(kind, result.data, clock) }
+                    val data = withoutTestReadings(kind, result.data)
+                    if (kind == HistoryKind.HEART) newest = Records.lastHeartTime(data, clock)
+                    val parsed = withContext(Dispatchers.IO) { save(kind, data, clock) }
                     saved += parsed.records.size
                     log.add("$kind saved=${parsed.records.size} rejected=${parsed.rejected}")
                     // A few unset records are normal. Mostly bad ones mean the format is different.
@@ -98,7 +102,7 @@ class RingRepository(private val context: Context) {
     suspend fun backgroundSync() {
         val address = ring?.address ?: return
         val last = lastSync ?: return
-        if (!autoSync || lock.isLocked || Instant.now().epochSecond - last in 0 until 15 * 60) return
+        if (!autoSync || clockTest != null || lock.isLocked || Instant.now().epochSecond - last in 0 until 15 * 60) return
         log.add("background sync")
         val error = try {
             withTimeout(4 * 60_000L) { sync(address) }.takeIf { it.startsWith("Synced, but") }
@@ -113,6 +117,15 @@ class RingRepository(private val context: Context) {
             prefs.edit().putLong("autoTime", Instant.now().epochSecond).putString("autoError", error).apply()
         }
         _changes.update { it + 1 }
+    }
+
+    /** The ring keeps readings from a clock test, stamped with the wrong time, so they have to be skipped every time. */
+    private fun withoutTestReadings(kind: HistoryKind, data: ByteArray): ByteArray {
+        val ignored = prefs.getStringSet("ignored", emptySet())!!
+        if (kind == HistoryKind.SLEEP || ignored.isEmpty()) return data
+        val records = kind.split(data)
+        val kept = records.filter { kind.key(it) !in ignored }
+        return if (kept.size == records.size) data else kept.fold(ByteArray(0)) { all, r -> all + r }
     }
 
     private fun save(kind: HistoryKind, data: ByteArray, clock: RingClock): ParseResult<*> = when (kind) {

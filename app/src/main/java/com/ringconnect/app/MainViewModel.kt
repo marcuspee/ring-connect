@@ -44,6 +44,9 @@ data class UiState(
     val autoError: String? = null,
     /** Time the ring gave its newest heart reading at the last sync. */
     val newestReading: Long? = null,
+    /** Set while a clock test is waiting for a reading. */
+    val clockTest: ClockFormat? = null,
+    val clockResult: String? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -71,6 +74,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         newestReading = prefs.getLong("newestReading", 0).takeIf { it > 0 },
         autoSync = repository.autoSync,
         autoTime = prefs.getLong("autoTime", 0).takeIf { it > 0 },
+        clockTest = repository.clockTest,
+        clockResult = prefs.getString("clockResult", null),
         autoError = prefs.getString("autoError", null),
     )
 
@@ -122,7 +127,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun forget() {
-        prefs.edit().clear().apply()
+        val ignored = prefs.getStringSet("ignored", emptySet())
+        prefs.edit().clear().putStringSet("ignored", ignored).apply()
         repository.updateSchedule()
         _state.update { it.withPrefs().copy(healthEnabled = false) }
     }
@@ -138,6 +144,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             say(repository.sync(ring.address, ::busy))
             repository.updateSchedule()
         }
+    }
+
+    fun testClock(format: ClockFormat) {
+        val ring = _state.value.ring ?: return
+        withRing("Connecting") { say(ClockTester(repository).start(ring.address, format, ::busy)) }
+    }
+
+    fun checkClock(end: Boolean) {
+        val ring = _state.value.ring ?: return
+        withRing("Checking the clock") { say(ClockTester(repository).resume(ring.address, end)) }
     }
 
     fun setAutoSync(on: Boolean) {

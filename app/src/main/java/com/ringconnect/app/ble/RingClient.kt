@@ -13,6 +13,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
+import java.time.LocalDateTime
 import java.util.UUID
 
 class RingException(message: String) : Exception(message)
@@ -163,6 +164,17 @@ class RingClient(private val context: Context, private val log: DiagnosticLog) {
         }
     }
 
+    /** Returns the ring's answer, where 0 means accepted, or null if it didn't answer. */
+    suspend fun setClock(format: ClockFormat, time: LocalDateTime): Int? {
+        send(Commands.setClock(format, time))
+        return withTimeoutOrNull(5_000) {
+            for (f in frames) {
+                if (f.group == Commands.GROUP_SETTING && f.command == 0) return@withTimeoutOrNull if (f.payload.isEmpty()) 0 else f.payload.u8(0)
+            }
+            null
+        }
+    }
+
     suspend fun history(kind: HistoryKind): HistoryDownload.State {
         while (frames.tryReceive().isSuccess) { } // Drop leftovers from the previous request.
         val download = HistoryDownload(kind)
@@ -178,12 +190,12 @@ class RingClient(private val context: Context, private val log: DiagnosticLog) {
     }
 
     /** Takes a live reading, calling [onValue] as values arrive. Always tells the ring to stop. */
-    suspend fun measure(type: Int, onValue: (Int) -> Unit) {
+    suspend fun measure(type: Int, millis: Long = 45_000, onValue: (Int) -> Unit) {
         val realtime = if (type == Commands.MEASURE_HEART) Commands.REALTIME_HEART else Commands.REALTIME_SPO2
         val valid = if (type == Commands.MEASURE_HEART) 25..240 else 60..100
         try {
             send(Commands.measure(true, type))
-            withTimeoutOrNull(45_000) {
+            withTimeoutOrNull(millis) {
                 for (f in frames) {
                     if (f.group == Commands.GROUP_REALTIME && f.command == realtime && f.payload.isNotEmpty()) {
                         f.payload.u8(0).takeIf { it in valid }?.let(onValue)

@@ -22,6 +22,7 @@ class Actions(
     val showTrend: (Int) -> Unit = {}, val forget: () -> Unit = {}, val deleteData: () -> Unit = {},
     val setHealth: (Boolean) -> Unit = {}, val shareCsv: () -> Unit = {}, val shareLog: () -> Unit = {},
     val dismissMessage: () -> Unit = {}, val setAutoSync: (Boolean) -> Unit = {},
+    val testClock: (ClockFormat) -> Unit = {}, val checkClock: (Boolean) -> Unit = {},
 )
 
 enum class Tab(val title: String, val symbol: String) { DAY("Day", "●"), TRENDS("Trends", "▮"), RING("Ring", "○") }
@@ -254,7 +255,7 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
                 Note(listOfNotNull(state.battery?.let { "Battery $it%" }, state.firmware?.let { "Firmware $it" }).joinToString("  ·  ").ifEmpty { "Sync to read the battery level" })
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(actions.sync, enabled = state.busy == null) { Text("Sync") }
-                    TextButton({ confirm = true }, enabled = state.busy == null) { Text("Remove ring") }
+                    TextButton({ confirm = true }, enabled = state.busy == null && state.clockTest == null) { Text("Remove ring") }
                 }
             }
             if (confirm) Confirm("Remove this ring?", "Data already on this phone is kept.", "Remove", { confirm = false }, actions.forget)
@@ -278,6 +279,7 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
         if (state.newestReading != null && state.lastSync != null) item("clock") {
             Panel("Ring clock") { Note(clockCheck(state.newestReading, state.lastSync, ::clock)) }
         }
+        if (state.lastSync != null) item("clocktest") { ClockTestPanel(state, actions) }
         item("measure") {
             Panel("Measure now") {
                 if (state.liveLabel != null) {
@@ -322,6 +324,32 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
             Note("If something looks wrong, share the log of the last connection. It includes health readings.")
             TextButton(actions.shareLog) { Text("Share diagnostic log") }
         }
+    }
+}
+
+@Composable
+private fun ClockTestPanel(state: UiState, actions: Actions) = Panel("Clock test") {
+    var ask by remember { mutableStateOf<ClockFormat?>(null) }
+    if (state.clockTest != null) {
+        Note("Testing option ${state.clockTest.option}. The ring's clock may be an hour ahead, and syncing is paused. " +
+            "Keep the ring on, wait up to 30 minutes for a new reading, then check.")
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ actions.checkClock(false) }, enabled = state.busy == null) { Text("Check now") }
+            TextButton({ actions.checkClock(true) }, enabled = state.busy == null) { Text("End test") }
+        }
+    } else {
+        Note("Finds out how to set the ring's clock. Try option A first, and only try B if A doesn't work.")
+        state.clockResult?.let { Text(it, Modifier.padding(top = 8.dp)) }
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ClockFormat.entries.forEach { f ->
+                OutlinedButton({ ask = f }, enabled = state.busy == null) { Text("Test option ${f.option}") }
+            }
+        }
+    }
+    ask?.let { f ->
+        Confirm("Test option ${f.option}?", "This syncs, moves the ring's clock an hour ahead, takes a heart rate reading, then sets the clock back. " +
+            "Wear the ring and stay close for about 2 minutes. If it goes wrong, opening the Health Ring app should fix the clock.",
+            "Start test", { ask = null }) { actions.testClock(f) }
     }
 }
 

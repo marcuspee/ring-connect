@@ -55,7 +55,8 @@ class ScreensTest {
     @Test @Config(qualifiers = "w400dp-h1500dp-night-xhdpi") fun dayDark() = draw("day-dark", state, Tab.DAY)
     @Test fun trends() = draw("trends", state, Tab.TRENDS)
     @Test fun trends30() = draw("trends30", state.copy(trendDays = 30, trend = (29 downTo 0).map { if (it in 10..12) DaySummary(today.minusDays(it.toLong()), null, 0, 0, emptyList(), emptyList(), emptyList()) else sample(today.minusDays(it.toLong())) }), Tab.TRENDS)
-    @Test fun ring() = draw("ring", state.copy(liveLabel = "Heart rate", liveValue = 71, healthMore = true), Tab.RING)
+    @Test fun ring() = draw("ring", state.copy(liveLabel = "Heart rate", liveValue = 71, clockTest = ClockFormat.SECONDS), Tab.RING)
+    @Test fun ringClockResult() = draw("ring-clock", state.copy(clockResult = "Option A: It had no effect. A new reading still had the original time."), Tab.RING)
     @Test fun firstRun() = draw("first-run", UiState(day = DaySummary(today, null, 0, 0, emptyList(), emptyList(), emptyList())), Tab.RING)
     @Test fun emptyDay() = draw("empty", state.copy(busy = "Reading sleep", day = DaySummary(today, null, 0, 0, emptyList(), emptyList(), emptyList())), Tab.DAY)
 }

@@ -129,12 +129,19 @@ class ProtocolTest {
         assertTrue(lost.accept(Frame(5, 0x80, buf(6) { putShort(2); putShort(12) })) is HistoryDownload.State.Incomplete)
     }
 
+    @Test fun clockFormats() {
+        val t = LocalDateTime.of(2026, 12, 25, 18, 41, 51) // A Friday
+        val a = Commands.setClock(ClockFormat.SECONDS, t).payload
+        assertEquals(4, a.size); assertEquals(ring(t).toLong(), a.u32(0))
+        assertArrayEquals(byteArrayOf(0xEA.toByte(), 7, 12, 25, 18, 41, 51, 4), Commands.setClock(ClockFormat.FIELDS, t).payload)
+    }
+
     /** Guards the promise that the app never sends anything destructive. */
     @Test fun onlyKnownSafeCommandsExist() {
         val sent = HistoryKind.entries.map { Commands.history(it) } + Commands.deviceInfo() + Commands.historyReceived() +
-            Commands.measure(true, 0)
+            Commands.measure(true, 0) + ClockFormat.entries.map { Commands.setClock(it, eight) }
         val codes = sent.map { (it.group shl 8) or it.command }.toSet()
-        assertEquals(setOf(0x0502, 0x0504, 0x0506, 0x0509, 0x0200, 0x0580, 0x032F), codes)
+        assertEquals(setOf(0x0502, 0x0504, 0x0506, 0x0509, 0x0200, 0x0580, 0x032F, 0x0100), codes)
         assertTrue(codes.none { it in 0x0540..0x0552 }) // delete range
     }
 }

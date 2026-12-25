@@ -32,13 +32,15 @@ Sources:
 
 ## Not used by the app
 
-- Setting the ring's time is `0100` (SDK constant). HYPOTHESIS, and not safe to send yet:
-  - Payload: a public project that analysed the SDK for a different watch
-    (`github.com/yucheng-watch-s26/yucheng-watch-s26.github.io`) sends seconds since 2000-01-01 as 4 bytes. Recall says
-    year (2 bytes), month, day, hour, minute, second, weekday. Neither has been seen in a capture.
+- Setting the ring's time is `0100` (SDK constant). HYPOTHESIS. Only the app's clock test sends it:
+  - Option A: a public project that analysed the SDK for a different watch
+    (`github.com/yucheng-watch-s26/yucheng-watch-s26.github.io`) sends seconds since 2000-01-01 as 4 bytes.
+  - Option B, from recall: year (2 bytes), month, day, hour, minute, second, weekday (Monday is 0).
+  - Neither has been seen in a capture.
   - Time zone: that project sends UTC. PulseLoop's hardware notes for similar rings, and this ring's own records, use
-    local time.
-  - A capture of the Health Ring app connecting should settle both.
+    local time. The test sends local time.
+  - The test moves the clock an hour ahead, checks the time on a new reading, then sets the clock back. A capture of
+    the Health Ring app would also settle it.
 - No command to read the ring's time was found in the SDK or in public projects. The app compares the newest heart
   reading with the phone's time instead.
 - The SDK has a read command listing the features a device supports (`0201`). Its reply layout is unknown.
