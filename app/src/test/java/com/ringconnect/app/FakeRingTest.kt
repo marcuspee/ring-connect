@@ -41,8 +41,12 @@ class FakeRingTest {
     /** Runs [block] while playing the ring's side of the conversation. */
     private fun <T> withFakeRing(serviceId: String, reply: (Frame) -> List<Frame>, block: suspend (RingClient) -> T): T {
         val client = RingClient(context, log)
+        return playRing(serviceId, reply, log) { try { block(client) } finally { client.close() } }
+    }
+
+    private fun <T> playRing(serviceId: String, reply: (Frame) -> List<Frame>, log: DiagnosticLog, block: suspend () -> T): T {
         val service = service(serviceId)
-        val result = CoroutineScope(Dispatchers.Default).async { try { block(client) } finally { client.close() } }
+        val result = CoroutineScope(Dispatchers.Default).async { block() }
         var gatt: BluetoothGatt? = null
         val handled = mutableSetOf<Int>()
         val deadline = System.currentTimeMillis() + 20_000
@@ -91,6 +95,55 @@ class FakeRingTest {
         assertEquals(DeviceInfo("2.32", 87), info)
         assertArrayEquals(body, (history as HistoryDownload.State.Done).data)
         assertTrue("> 0580070000" in log.text().lines().last { " > " in it }) // The download was acknowledged.
+    }
+
+    private fun u32(v: Long) = ByteArray(4) { (v shr (8 * it)).toByte() }
+
+    @Test fun backgroundSyncSavesDataAndSendsOnlyAllowedCommands() {
+        val repo = (context as RingApp).repository
+        val jobs = context.getSystemService(android.app.job.JobScheduler::class.java)
+        repo.prefs.edit().putString("address", address).apply()
+        repo.updateSchedule()
+        assertNull(jobs.getPendingJob(SyncJob.ID)) // Not before a first sync by hand.
+        runBlocking { repo.backgroundSync() }
+        assertEquals("", repo.log.text())
+
+        repo.prefs.edit().putLong("lastSync", 1).apply()
+        repo.updateSchedule()
+        assertEquals(3_600_000L, jobs.getPendingJob(SyncJob.ID)!!.intervalMillis)
+
+        val at = java.time.LocalDateTime.now().minusMinutes(10).withNano(0)
+        val reading = u32(at.toEpochSecond(java.time.ZoneOffset.UTC) - RingClock.EPOCH_2000) + byteArrayOf(0, 72)
+        playRing("be940000", { f ->
+            when (f.group to f.command) {
+                2 to 0 -> listOf(Frame(2, 0, byteArrayOf(1, 0, 32, 2, 0, 87)))
+                5 to 6 -> listOf(Frame(5, 6, byteArrayOf(1, 0, 1, 0, 0, 0, 6, 0, 0, 0)), Frame(5, 0x15, reading),
+                    Frame(5, 0x80, byteArrayOf(1, 0, 6, 0, 0, 0)))
+                5 to 0x80 -> emptyList()
+                else -> listOf(Frame(f.group, f.command, byteArrayOf(0, 0)))
+            }
+        }, repo.log) { repo.backgroundSync() }
+
+        val epoch = at.atZone(java.time.ZoneId.systemDefault()).toEpochSecond()
+        assertEquals(listOf(HeartRecord(epoch, 72)), repo.store.heart(0, Long.MAX_VALUE))
+        assertEquals(epoch, repo.prefs.getLong("newestReading", 0))
+        assertNull(repo.prefs.getString("autoError", null))
+        assertTrue(repo.prefs.getLong("autoTime", 0) > 0)
+        assertEquals(1, repo.changes.value)
+        val sent = repo.log.text().lines().filter { " > " in it }.map { it.substringAfter(" > ").take(4) }
+        assertEquals(listOf("0200", "0502", "0504", "0506", "0580", "0509"), sent)
+
+        repo.autoSync = false
+        assertNull(jobs.getPendingJob(SyncJob.ID))
+    }
+
+    @Test fun unreachableRingIsNotedNotThrown() {
+        val repo = (context as RingApp).repository
+        shadowOf(adapter).setEnabled(false)
+        repo.prefs.edit().putString("address", address).putLong("lastSync", 1).apply()
+        runBlocking { repo.backgroundSync() }
+        assertEquals("Bluetooth is off. Turn it on and try again.", repo.prefs.getString("autoError", null))
+        assertEquals(1L, repo.lastSync)
     }
 
     @Test fun unknownRingIsNeverWrittenTo() {

@@ -1,0 +1,148 @@
+package com.ringconnect.app
+
+import android.app.Application
+import android.content.Context
+import com.ringconnect.app.ble.*
+import com.ringconnect.app.data.*
+import com.ringconnect.app.health.HealthConnect
+import com.ringconnect.app.protocol.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.time.ZoneId
+
+class RingApp : Application() {
+    val repository by lazy { RingRepository(this) }
+}
+
+/** Shared by the screens and the background job, so only one of them talks to the ring at a time. */
+class RingRepository(private val context: Context) {
+    val prefs = context.getSharedPreferences("ring", Context.MODE_PRIVATE)
+    val store = Store(context)
+    val log = DiagnosticLog()
+    private val lock = Mutex()
+    private val _changes = MutableStateFlow(0)
+
+    /** Changes whenever a background sync finishes. */
+    val changes = _changes.asStateFlow()
+
+    val ring get() = prefs.getString("address", null)?.let { PairedRing(it, prefs.getString("name", null) ?: "Ring") }
+    val lastSync get() = prefs.getLong("lastSync", 0).takeIf { it > 0 }
+
+    var autoSync: Boolean
+        get() = prefs.getBoolean("autoSync", true)
+        set(on) { prefs.edit().putBoolean("autoSync", on).apply(); updateSchedule() }
+
+    /** Background sync only starts once the user has synced this ring by hand. */
+    fun updateSchedule() = SyncJob.schedule(context, autoSync && ring != null && lastSync != null)
+
+    suspend fun healthOn() = prefs.getBoolean("health", false) &&
+        runCatching { HealthConnect.hasPermissions(context) }.getOrDefault(false)
+
+    suspend fun <T> withRing(address: String, block: suspend (RingClient) -> T): T = lock.withLock {
+        val client = RingClient(context, log)
+        try {
+            client.connect(address)
+            block(client)
+        } catch (e: RingException) {
+            log.add("failed: ${e.message}")
+            throw e
+        } finally {
+            client.close()
+        }
+    }
+
+    /** Downloads everything on the ring, saves it, and updates Health Connect if that's on. Returns a summary to show. */
+    suspend fun sync(address: String, progress: (String) -> Unit = {}): String = withRing(address) { client ->
+        client.openSession()
+        client.deviceInfo()?.let {
+            prefs.edit().putInt("battery", it.batteryPercent ?: -1).putString("firmware", it.firmware).apply()
+        }
+        val clock = RingClock(ZoneId.systemDefault())
+        var saved = 0
+        var newest: Long? = null
+        val problems = mutableListOf<String>()
+        for (kind in HistoryKind.entries) {
+            val label = kind.label
+            progress("Reading $label")
+            when (val result = client.history(kind)) {
+                is HistoryDownload.State.Done -> {
+                    if (kind == HistoryKind.HEART) newest = Records.lastHeartTime(result.data, clock)
+                    val parsed = withContext(Dispatchers.IO) { save(kind, result.data, clock) }
+                    saved += parsed.records.size
+                    log.add("$kind saved=${parsed.records.size} rejected=${parsed.rejected}")
+                    // A few unset records are normal. Mostly bad ones mean the format is different.
+                    if (parsed.rejected > parsed.records.size) problems += "$label couldn't be understood"
+                }
+                is HistoryDownload.State.Incomplete -> problems += "$label arrived incomplete"
+                HistoryDownload.State.Unsupported -> log.add("$kind not supported by this ring")
+                else -> Unit
+            }
+        }
+        // The ring may have been removed from the app while this was running.
+        if (ring?.address == address) {
+            prefs.edit().putLong("lastSync", Instant.now().epochSecond).putLong("newestReading", newest ?: 0).apply()
+        }
+        val exported = if (healthOn()) { progress("Updating Health Connect"); export() } else null
+        when {
+            problems.isNotEmpty() -> "Synced, but ${problems.joinToString(", ")}. Nothing was removed from the ring."
+            saved == 0 -> "Synced. The ring had no records."
+            exported == false -> "Synced, but Health Connect couldn't be updated."
+            else -> "Synced $saved records."
+        }
+    }
+
+    /** One hourly attempt. Failure is normal when the ring is out of range, so it is only noted. */
+    suspend fun backgroundSync() {
+        val address = ring?.address ?: return
+        val last = lastSync ?: return
+        if (!autoSync || lock.isLocked || Instant.now().epochSecond - last in 0 until 15 * 60) return
+        log.add("background sync")
+        val error = try {
+            withTimeout(4 * 60_000L) { sync(address) }.takeIf { it.startsWith("Synced, but") }
+        } catch (e: TimeoutCancellationException) {
+            "The ring took too long to answer."
+        } catch (e: RingException) {
+            e.message
+        } catch (e: SecurityException) {
+            "Allow Nearby devices for Ring Connect in Android settings."
+        }
+        if (ring?.address == address) {
+            prefs.edit().putLong("autoTime", Instant.now().epochSecond).putString("autoError", error).apply()
+        }
+        _changes.update { it + 1 }
+    }
+
+    private fun save(kind: HistoryKind, data: ByteArray, clock: RingClock): ParseResult<*> = when (kind) {
+        HistoryKind.STEPS -> Records.steps(data, clock).also { store.saveSteps(it.records) }
+        HistoryKind.SLEEP -> Records.sleep(data, clock).also { store.saveSleep(it.records) }
+        HistoryKind.HEART -> Records.heart(data, clock).also { store.saveHeart(it.records) }
+        HistoryKind.VITALS -> Records.vitals(data, clock).also { store.saveVitals(it.records) }
+    }
+
+    suspend fun export(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            // Go back three days each time, because the ring can add to recent records.
+            val since = (prefs.getLong("exported", 0) - 3 * RingClock.DAY).coerceAtLeast(0)
+            val started = Instant.now().epochSecond
+            val count = HealthConnect.export(context, store, since)
+            log.add("health connect records=$count")
+            prefs.edit().putLong("exported", started).apply()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.add("health connect failed: $e")
+            false
+        }
+    }
+}
+
+val HistoryKind.label get() = when (this) {
+    HistoryKind.STEPS -> "steps"
+    HistoryKind.SLEEP -> "sleep"
+    HistoryKind.HEART -> "heart rate"
+    HistoryKind.VITALS -> "blood oxygen"
+}

@@ -67,4 +67,13 @@ class DataTest {
         assertTrue(lines.all { it.count { c -> c == ',' } == 3 })
         assertTrue("steps,2026-07-02T12:00:00Z,2026-07-02T12:30:00Z,500" in lines)
     }
+
+    @Test fun clockCheckNoticesAWrongClock() {
+        val now = 1_800_000_000L
+        fun check(minutesOld: Long) = clockCheck(now - minutesOld * 60, now) { "T" }
+        assertTrue("looks right" in check(19))
+        assertTrue("looks right" in check(-1))
+        assertTrue("at least 3 h 0 min ahead" in check(-180))
+        assertTrue("was 2 h 5 min old" in check(125))
+    }
 }

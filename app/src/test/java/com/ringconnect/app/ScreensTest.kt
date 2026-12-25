@@ -38,7 +38,8 @@ class ScreensTest {
     }
 
     private val state = UiState(ring = PairedRing("", "BROOKSTONE ####"), battery = 82, firmware = "2.32", lastSync = today.atTime(8, 5).atZone(zone).toEpochSecond(),
-        date = today, today = today, day = sample(today), trend = (6 downTo 0).map { sample(today.minusDays(it.toLong())) }, healthAvailable = true, healthEnabled = true)
+        date = today, today = today, day = sample(today), trend = (6 downTo 0).map { sample(today.minusDays(it.toLong())) }, healthAvailable = true, healthEnabled = true,
+        autoTime = today.atTime(8, 5).atZone(zone).toEpochSecond(), newestReading = today.atTime(7, 58).atZone(zone).toEpochSecond())
 
     private fun draw(name: String, s: UiState, tab: Tab) {
         val c = Robolectric.buildActivity(ComponentActivity::class.java).setup()

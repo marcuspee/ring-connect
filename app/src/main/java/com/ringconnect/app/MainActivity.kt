@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
                     showTrend = model::showTrend,
                     forget = model::forget,
                     deleteData = { model.deleteData() },
+                    setAutoSync = model::setAutoSync,
                     setHealth = { on -> if (on) health.launch(HealthConnect.permissions) else model.disableHealth() },
                     shareCsv = { model.shareCsv(this) },
                     shareLog = { model.shareLog(this) },

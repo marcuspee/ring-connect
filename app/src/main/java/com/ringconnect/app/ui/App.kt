@@ -12,7 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ringconnect.app.UiState
 import com.ringconnect.app.ble.FoundRing
-import com.ringconnect.app.data.DaySummary
+import com.ringconnect.app.data.*
 import com.ringconnect.app.protocol.*
 import java.time.*
 
@@ -21,7 +21,7 @@ class Actions(
     val measure: (Int) -> Unit = {}, val stop: () -> Unit = {}, val showDate: (LocalDate) -> Unit = {},
     val showTrend: (Int) -> Unit = {}, val forget: () -> Unit = {}, val deleteData: () -> Unit = {},
     val setHealth: (Boolean) -> Unit = {}, val shareCsv: () -> Unit = {}, val shareLog: () -> Unit = {},
-    val dismissMessage: () -> Unit = {},
+    val dismissMessage: () -> Unit = {}, val setAutoSync: (Boolean) -> Unit = {},
 )
 
 enum class Tab(val title: String, val symbol: String) { DAY("Day", "●"), TRENDS("Trends", "▮"), RING("Ring", "○") }
@@ -95,6 +95,8 @@ private fun Busy(state: UiState, actions: Actions) = Panel {
 private fun Note(text: String) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+private fun whenText(t: Long) = "${dayLabel(Instant.ofEpochSecond(t).atZone(ZoneId.systemDefault()).toLocalDate())} ${clock(t)}"
+
 private fun LazyListScope.day(state: UiState, actions: Actions, openRing: () -> Unit) {
     item("date") {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -121,7 +123,7 @@ private fun LazyListScope.day(state: UiState, actions: Actions, openRing: () -> 
                     Text(state.ring.name, style = MaterialTheme.typography.titleMedium)
                     Note(listOfNotNull(
                         state.battery?.let { "Battery $it%" },
-                        state.lastSync?.let { "Synced ${dayLabel(Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()).toLocalDate())} ${clock(it)}" } ?: "Not synced yet",
+                        state.lastSync?.let { "Synced ${whenText(it)}" } ?: "Not synced yet",
                     ).joinToString("  ·  "))
                 }
                 Button(actions.sync, enabled = state.busy == null) { Text("Sync") }
@@ -253,6 +255,25 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
                 }
             }
             if (confirm) Confirm("Remove this ring?", "Data already on this phone is kept.", "Remove", { confirm = false }, actions.forget)
+        }
+        item("auto") {
+            Panel("Background sync") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Note("Syncs about once an hour while the ring is nearby. Android may delay it to save battery.")
+                        if (state.autoSync) Note(when {
+                            state.lastSync == null -> "Starts after your first sync."
+                            state.autoTime == null -> "Hasn't run yet."
+                            state.autoError == null -> "Last ran ${whenText(state.autoTime)}."
+                            else -> "Last tried ${whenText(state.autoTime)}. ${state.autoError}"
+                        })
+                    }
+                    Switch(state.autoSync, actions.setAutoSync)
+                }
+            }
+        }
+        if (state.newestReading != null && state.lastSync != null) item("clock") {
+            Panel("Ring clock") { Note(clockCheck(state.newestReading, state.lastSync, ::clock)) }
         }
         item("measure") {
             Panel("Measure now") {

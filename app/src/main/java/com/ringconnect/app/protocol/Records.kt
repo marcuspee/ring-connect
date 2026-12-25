@@ -55,6 +55,13 @@ object Records {
     }
 
     /**
+     * When the ring says it stored its newest heart reading. Unlike [heart] this keeps times in the
+     * future, because they show that the ring's clock is ahead.
+     */
+    fun lastHeartTime(data: ByteArray, clock: RingClock): Long? =
+        if (data.size < HEART_SIZE) null else clock.toEpoch(data.u32((data.size / HEART_SIZE - 1) * HEART_SIZE))
+
+    /**
      * Steps, heart rate and blood pressure in this record are ignored: the manufacturer's
      * documentation says to take them from their own record types.
      */

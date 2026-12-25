@@ -36,26 +36,41 @@ data class UiState(
     val liveValue: Int? = null,
     val healthAvailable: Boolean = false,
     val healthEnabled: Boolean = false,
+    val autoSync: Boolean = true,
+    /** When the last background sync was tried, and why it failed if it did. */
+    val autoTime: Long? = null,
+    val autoError: String? = null,
+    /** Time the ring gave its newest heart reading at the last sync. */
+    val newestReading: Long? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val context: Context get() = getApplication()
-    private val prefs = app.getSharedPreferences("ring", Context.MODE_PRIVATE)
-    private val store = Store(app)
-    private val log = DiagnosticLog()
+    private val repository = (app as RingApp).repository
+    private val prefs = repository.prefs
+    private val store = repository.store
+    private val log = repository.log
     private var scan: Job? = null
     private var work: Job? = null
 
-    private val _state = MutableStateFlow(UiState(
-        ring = prefs.getString("address", null)?.let { PairedRing(it, prefs.getString("name", null) ?: "Ring") },
-        battery = prefs.getInt("battery", -1).takeIf { it >= 0 },
-        firmware = prefs.getString("firmware", null),
-        lastSync = prefs.getLong("lastSync", 0).takeIf { it > 0 },
-        healthAvailable = HealthConnect.isAvailable(app),
-    ))
+    private val _state = MutableStateFlow(UiState(healthAvailable = HealthConnect.isAvailable(app)).withPrefs())
     val state = _state.asStateFlow()
 
-    init { refresh() }
+    init {
+        repository.updateSchedule()
+        viewModelScope.launch { repository.changes.collect { refresh() } }
+    }
+
+    private fun UiState.withPrefs() = copy(
+        ring = repository.ring,
+        battery = prefs.getInt("battery", -1).takeIf { it >= 0 },
+        firmware = prefs.getString("firmware", null),
+        lastSync = repository.lastSync,
+        newestReading = prefs.getLong("newestReading", 0).takeIf { it > 0 },
+        autoSync = repository.autoSync,
+        autoTime = prefs.getLong("autoTime", 0).takeIf { it > 0 },
+        autoError = prefs.getString("autoError", null),
+    )
 
     fun refresh() = viewModelScope.launch {
         val s = _state.value
@@ -64,8 +79,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val (day, trend) = withContext(Dispatchers.IO) {
             store.day(date) to (s.trendDays - 1 downTo 0).map { store.day(today.minusDays(it.toLong())) }
         }
-        val health = prefs.getBoolean("health", false) && runCatching { HealthConnect.hasPermissions(context) }.getOrDefault(false)
-        _state.update { it.copy(date = date, today = today, day = day, trend = trend, healthEnabled = health) }
+        val health = repository.healthOn()
+        _state.update { it.withPrefs().copy(date = date, today = today, day = day, trend = trend, healthEnabled = health) }
     }
 
     fun showDate(date: LocalDate) { _state.update { it.copy(date = date) }; refresh() }
@@ -94,18 +109,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Connects and reads the service list only. The ring is saved if this app can talk to it. */
     fun pair(found: FoundRing) {
         scan?.cancel()
-        withRing("Checking ${found.name}", found.address) { client ->
+        withRing("Checking ${found.name}") { repository.withRing(found.address) { client ->
             if (!client.isSupported()) {
                 throw RingException("${found.name} doesn't use the YCBT protocol, so this app can't sync it. Share the diagnostic log to see what it uses.")
             }
             prefs.edit().putString("address", found.address).putString("name", found.name).apply()
             _state.update { it.copy(ring = PairedRing(found.address, found.name), found = emptyList(), message = "Ring added. You can sync now.") }
-        }
+        } }
     }
 
     fun forget() {
         prefs.edit().clear().apply()
-        _state.update { it.copy(ring = null, battery = null, firmware = null, lastSync = null, healthEnabled = false) }
+        repository.updateSchedule()
+        _state.update { it.withPrefs().copy(healthEnabled = false) }
     }
 
     fun deleteData() = viewModelScope.launch {
@@ -115,86 +131,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sync() {
         val ring = _state.value.ring ?: return
-        withRing("Connecting", ring.address) { client ->
-            client.openSession()
-            readInfo(client)
-            val clock = RingClock(ZoneId.systemDefault())
-            var saved = 0
-            val problems = mutableListOf<String>()
-            for (kind in HistoryKind.entries) {
-                val label = kind.label
-                busy("Reading $label")
-                when (val result = client.history(kind)) {
-                    is HistoryDownload.State.Done -> {
-                        val parsed = withContext(Dispatchers.IO) { save(kind, result.data, clock) }
-                        saved += parsed.records.size
-                        log.add("$kind saved=${parsed.records.size} rejected=${parsed.rejected}")
-                        // A few unset records are normal. Mostly bad ones mean the format is different.
-                        if (parsed.rejected > parsed.records.size) problems += "$label couldn't be understood"
-                    }
-                    is HistoryDownload.State.Incomplete -> problems += "$label arrived incomplete"
-                    HistoryDownload.State.Unsupported -> log.add("$kind not supported by this ring")
-                    else -> Unit
-                }
-            }
-            val now = Instant.now().epochSecond
-            prefs.edit().putLong("lastSync", now).apply()
-            _state.update { it.copy(lastSync = now) }
-            refresh().join()
-            val exported = if (_state.value.healthEnabled) { busy("Updating Health Connect"); export() } else null
-            say(when {
-                problems.isNotEmpty() -> "Synced, but ${problems.joinToString(", ")}. Nothing was removed from the ring."
-                saved == 0 -> "Synced. The ring had no records."
-                exported == false -> "Synced, but Health Connect couldn't be updated."
-                else -> "Synced $saved records."
-            })
+        withRing("Connecting") {
+            say(repository.sync(ring.address, ::busy))
+            repository.updateSchedule()
         }
     }
 
-    private fun save(kind: HistoryKind, data: ByteArray, clock: RingClock): ParseResult<*> = when (kind) {
-        HistoryKind.STEPS -> Records.steps(data, clock).also { store.saveSteps(it.records) }
-        HistoryKind.SLEEP -> Records.sleep(data, clock).also { store.saveSleep(it.records) }
-        HistoryKind.HEART -> Records.heart(data, clock).also { store.saveHeart(it.records) }
-        HistoryKind.VITALS -> Records.vitals(data, clock).also { store.saveVitals(it.records) }
+    fun setAutoSync(on: Boolean) {
+        repository.autoSync = on
+        refresh()
     }
 
     fun measure(type: Int) {
         val ring = _state.value.ring ?: return
         val label = if (type == Commands.MEASURE_HEART) "Heart rate" else "Blood oxygen"
-        withRing("Connecting", ring.address) { client ->
+        withRing("Connecting") { repository.withRing(ring.address) { client ->
             client.openSession()
             _state.update { it.copy(liveLabel = label, liveValue = null) }
             busy("Measuring. Keep your hand still")
             client.measure(type) { v -> _state.update { it.copy(liveValue = v) } }
             if (_state.value.liveValue == null) say("No reading. Make sure the ring fits snugly and try again.")
-        }
+        } }
     }
 
     fun stop() { work?.cancel() }
 
-    private suspend fun readInfo(client: RingClient) {
-        val info = client.deviceInfo() ?: return
-        prefs.edit().putInt("battery", info.batteryPercent ?: -1).putString("firmware", info.firmware).apply()
-        _state.update { it.copy(battery = info.batteryPercent, firmware = info.firmware) }
-    }
-
     private fun busy(text: String) = _state.update { it.copy(busy = text) }
 
-    private fun withRing(label: String, address: String, block: suspend (RingClient) -> Unit) {
+    private fun withRing(label: String, block: suspend () -> Unit) {
         if (work?.isActive == true) return
         work = viewModelScope.launch {
             busy(label)
-            val client = RingClient(context, log)
             try {
-                client.connect(address)
-                block(client)
+                block()
             } catch (e: RingException) {
-                log.add("failed: ${e.message}")
                 say(e.message!!)
             } catch (e: SecurityException) {
                 say("Allow Nearby devices for Ring Connect in Android settings.")
             } finally {
-                client.close()
+                refresh()
                 _state.update { it.copy(busy = null) }
             }
         }
@@ -206,30 +181,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(healthEnabled = ok) }
         viewModelScope.launch {
             if (!ok) say("Health Connect needs all four permissions to be turned on.")
-            else say(if (export()) "Health Connect is on. New data is added after each sync." else "Health Connect couldn't be updated.")
+            else say(if (repository.export()) "Health Connect is on. New data is added after each sync." else "Health Connect couldn't be updated.")
         }
     }
 
     fun disableHealth() {
         prefs.edit().putBoolean("health", false).apply()
         _state.update { it.copy(healthEnabled = false) }
-    }
-
-    private suspend fun export(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            // Go back three days each time, because the ring can add to recent records.
-            val since = (prefs.getLong("exported", 0) - 3 * RingClock.DAY).coerceAtLeast(0)
-            val started = Instant.now().epochSecond
-            val count = HealthConnect.export(context, store, since)
-            log.add("health connect records=$count")
-            prefs.edit().putLong("exported", started).apply()
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.add("health connect failed: $e")
-            false
-        }
     }
 
     fun shareCsv(from: Context) = share(from, "ring-data.csv", "text/csv") { store.toCsv() }
@@ -248,13 +206,4 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         send.clipData = android.content.ClipData.newRawUri(name, uri)
         from.startActivity(Intent.createChooser(send, null))
     }
-
-    override fun onCleared() = store.close()
-}
-
-val HistoryKind.label get() = when (this) {
-    HistoryKind.STEPS -> "steps"
-    HistoryKind.SLEEP -> "sleep"
-    HistoryKind.HEART -> "heart rate"
-    HistoryKind.VITALS -> "blood oxygen"
 }
