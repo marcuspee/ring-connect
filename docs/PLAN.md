@@ -1,5 +1,7 @@
 # Plan: Brookstone Smart Ring support in Gadgetbridge
 
+> **No longer being followed.** The project is now a standalone app: see the [README](../README.md).
+
 **Goal:** steps, heart rate, SpO2 and sleep sync from the ring into Gadgetbridge with no cloud, reach
 Health Connect through the existing exporter, and get merged upstream.
 
@@ -17,7 +19,6 @@ Companion documents: [capture guide](capture-guide.md), [driver anatomy](driver-
 | The ring speaks YCBT | HYPOTHESIS | App package name `com.yucheng.healthring`; Ringlo's supported list |
 | YCBT uses service `be940000-…`, commands and replies on `be940001-…`, data stream on `be940003-…` | HYPOTHESIS | Web search summaries of public projects; not checked on this ring |
 | Frames use CRC-16/CCITT-FALSE, and the length field covers header and CRC | HYPOTHESIS | Same |
-| Some of these rings carry sleep and SpO2 on a second service | HYPOTHESIS | Same, one project |
 
 Nothing becomes CONFIRMED until it is seen in our own capture.
 

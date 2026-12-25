@@ -8,3 +8,12 @@
 gatt_dump*
 bugreport*
 dump*.zip
+
+# Build output
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+*.keystore
+.idea/
