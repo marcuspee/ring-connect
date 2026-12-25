@@ -17,6 +17,3 @@ local.properties
 *.apk
 *.keystore
 .idea/
-
-# Product photos of the ring. The app falls back to the drawn rings without them.
-/app/src/debug/res/

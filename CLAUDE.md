@@ -15,7 +15,7 @@ The earlier plan to add the ring to Gadgetbridge is no longer being followed. `d
 - Version 0.3.0 adds breathing rate and the ring's blood pressure estimate, in the app and Health Connect.
 - The ring's clock can be set. The format was CONFIRMED by a clock test on the real ring in version 0.4.0 (2026-12-25).
 - Version 0.5.0 replaces that test with a Set ring clock button, and adds tab icons and a ring picture in a chosen color.
-- The ring photos in `app/src/debug/res/` are gitignored because this repo is public. Without them the app uses the drawn rings in `app/src/main/res/drawable-nodpi/`.
+- The ring photos are in `app/src/main/res/drawable-nodpi/`. They are product photos supplied by the user, not original artwork.
 - `docs/protocol.md` lists every protocol fact, its source and its status.
 
 ## Rules
