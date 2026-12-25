@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 import java.time.*
 import kotlin.random.Random
@@ -82,8 +83,13 @@ class ScreensTest {
         c.get().setContent(recomposer) { App(s, actions, tab) }
         settle()
         val v = c.get().window.decorView
-        taps.forEach { tap(v, it) }
-        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
+        fun popup() = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView
+        taps.forEach { tap(popup() ?: v, it) }
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val canvas = Canvas(b); v.draw(canvas)
+        popup()?.let { p ->
+            canvas.drawColor(0x99000000.toInt()) // The system dims the screen behind a pop-up.
+            canvas.translate((v.width - p.width) / 2f, (v.height - p.height) / 2f); p.draw(canvas)
+        }
         File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         recomposer.cancel()
         running.cancel()
@@ -96,13 +102,14 @@ class ScreensTest {
     @Test fun trends30() = draw("trends30", state.copy(trendDays = 30, trend = (29 downTo 0).map { if (it in 10..12) DaySummary(today.minusDays(it.toLong()), null, 0, 0, emptyList(), emptyList(), emptyList()) else sample(today.minusDays(it.toLong())) }), Tab.TRENDS)
     @Test fun ring() = draw("ring", state.copy(liveLabel = "Heart rate", liveValue = 71), Tab.RING)
     @Test @Config(qualifiers = "w400dp-h1500dp-night-xhdpi") fun ringDarkBlack() = draw("ring-dark", state.copy(color = RingColor.BLACK, clockSet = state.lastSync), Tab.RING)
-    @Test fun ringOpen() {
+    @Test @Config(qualifiers = "w400dp-h880dp-xhdpi") fun ringOpen() {
         var auto: Boolean? = null
         draw("ring-open", state, Tab.RING, "Ring settings", "Background sync", actions = Actions(setAutoSync = { auto = it }))
         org.junit.Assert.assertEquals(false, auto)
     }
-    @Test @Config(qualifiers = "w400dp-h1900dp-night-xhdpi") fun ringOpenDark() = draw("ring-open-dark", state, Tab.RING, "Ring settings", "Review data sent")
-    @Test @Config(qualifiers = "w400dp-h1900dp-xhdpi") fun health() {
+    @Test @Config(qualifiers = "w400dp-h880dp-night-xhdpi") fun ringOpenDark() = draw("ring-open-dark", state, Tab.RING, "Ring settings")
+    @Test @Config(qualifiers = "w400dp-h880dp-night-xhdpi") fun healthDark() = draw("health-dark", state, Tab.RING, "Review data sent")
+    @Test @Config(qualifiers = "w400dp-h880dp-xhdpi") fun health() {
         val set = mutableListOf<Pair<HealthPoint, Boolean>>()
         draw("health", state.copy(healthOff = setOf(HealthPoint.PRESSURE), healthAllowed = HealthPoint.entries.toSet() - HealthPoint.DISTANCE - HealthPoint.HRV),
             Tab.RING, "Review data sent", "Heart rate variability", "Sleep", actions = Actions(setHealthPoint = { p, on -> set += p to on }))

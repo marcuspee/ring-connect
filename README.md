@@ -1,6 +1,6 @@
 # Ring Connect
 
-An Android app that syncs steps, heart rate, blood oxygen, breathing rate, estimated blood pressure, HRV and sleep from a Brookstone Smart Ring
+An Android app that syncs steps, distance, active calories, heart rate, blood oxygen, breathing rate, estimated blood pressure, HRV and sleep from a Brookstone Smart Ring
 (or another ring using the YCBT protocol) straight to your phone. No account, subscription or internet access.
 
 **Status:** working on a real Brookstone ring. Sleep stages and HRV haven't been compared with the original app yet,

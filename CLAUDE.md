@@ -15,7 +15,7 @@ Version 0.6.0. The user reports that everything works on their real ring (0.5.0,
 - The repo stays public for now.
 
 ## Achievements
-- Syncs steps, distance, heart rate, SpO2, breathing rate, estimated blood pressure, HRV and sleep, by hand and hourly in the background.
+- Syncs steps, distance, active calories, heart rate, SpO2, breathing rate, estimated blood pressure, HRV and sleep, by hand and hourly in the background.
 - Day view, 7 and 30 day trends, live heart rate and SpO2.
 - Sends all of the data shown in the app to Health Connect, with a switch for each kind. CSV export.
 - Checks and sets the ring's clock. The format was CONFIRMED by a clock test on the real ring.
@@ -37,7 +37,9 @@ Version 0.6.0. The user reports that everything works on their real ring (0.5.0,
 | Theme | Follows the phone |
 
 ## UI
-- Ring tab: tapping the top tile opens Ring settings (color, clock, background sync, remove). Health Connect has a Review data sent list that must always stay reachable.
+- Get approval before finishing UI changes: show the user screenshots first, and only build and send the APK after they approve.
+- Extra options open in a pop-up tile, never a dropdown: the user finds expanding tiles cluttered.
+- Ring tab: tapping the top tile opens the Ring settings pop-up (color, clock, background sync, remove). Health Connect has a Review data sent pop-up that must always stay reachable.
 - Light: white tiles on a blue-gray background. Dark: near black with a deep purple tint and cyan accents. The bottom bar has its own tint so it stands apart from the tiles.
 - Colors are in `ui/App.kt`, and chart colors in `ui/Charts.kt`. Check every UI change in the pictures the tests draw, in light and dark.
 - The ring photos are in `app/src/main/res/drawable-nodpi/`. They are product photos supplied by the user, not original artwork.
@@ -67,7 +69,7 @@ Version 0.6.0. The user reports that everything works on their real ring (0.5.0,
 ## Still to check
 1. Sleep stages for a real night against the stock app.
 2. HRV against the stock app.
-3. The values shown in Health Connect, including distance, resting heart rate and HRV, which 0.6.0 added.
+3. The values shown in Health Connect, including distance, active calories, resting heart rate and HRV, which 0.6.0 added.
 
 ## Validation
 - Compare every parsed value against the stock app or Ringlo for the same time range (units, off-by-one-hour timezone bugs, duplicates, missing records).

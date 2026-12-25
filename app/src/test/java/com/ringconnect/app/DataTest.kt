@@ -59,6 +59,7 @@ class DataTest {
         val bp = r.filterIsInstance<BloodPressureRecord>().single()
         assertEquals(118.0, bp.systolic.inMillimetersOfMercury, 0.0); assertEquals(77.0, bp.diastolic.inMillimetersOfMercury, 0.0)
         assertEquals(408.0, r.filterIsInstance<DistanceRecord>().sumOf { it.distance.inMeters }, 0.0)
+        assertEquals(21.0, r.filterIsInstance<ActiveCaloriesBurnedRecord>().sumOf { it.energy.inKilocalories }, 1e-6)
         assertEquals(listOf(40.0, 50.0), r.filterIsInstance<HeartRateVariabilityRmssdRecord>().map { it.heartRateVariabilityMillis })
         val resting = r.filterIsInstance<RestingHeartRateRecord>().single()
         assertEquals(store.day(day, zone).restingBpm!!.toLong(), resting.beatsPerMinute); assertEquals(t(0), resting.time.epochSecond)
@@ -120,6 +121,7 @@ class DataTest {
         assertEquals("type,start,end,value", lines[0])
         assertTrue(lines.all { it.count { c -> c == ',' } == 3 })
         assertTrue("steps,2026-07-02T12:00:00Z,2026-07-02T12:30:00Z,500" in lines)
+        assertTrue("active_calories_kcal,2026-07-02T12:00:00Z,2026-07-02T12:30:00Z,20" in lines)
     }
 
     @Test fun upgradeKeepsOldReadings() {

@@ -61,7 +61,11 @@ fun Store.toCsv(): String = buildString {
     fun iso(t: Long) = java.time.Instant.ofEpochSecond(t)
     val all = Long.MAX_VALUE
     appendLine("type,start,end,value")
-    steps(0, all).forEach { appendLine("steps,${iso(it.start)},${iso(it.end)},${it.steps}") }
+    steps(0, all).forEach {
+        appendLine("steps,${iso(it.start)},${iso(it.end)},${it.steps}")
+        appendLine("distance_meters,${iso(it.start)},${iso(it.end)},${it.meters}")
+        appendLine("active_calories_kcal,${iso(it.start)},${iso(it.end)},${it.kcal}")
+    }
     heart(0, all).forEach { appendLine("heart_rate,${iso(it.time)},,${it.bpm}") }
     vitals(0, all).forEach { v ->
         v.spo2?.let { appendLine("spo2,${iso(v.time)},,$it") }

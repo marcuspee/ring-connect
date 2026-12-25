@@ -7,6 +7,7 @@ import androidx.health.connect.client.records.*
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.time.TimeRangeFilter
+import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Length
 import androidx.health.connect.client.units.Percentage
 import androidx.health.connect.client.units.Pressure
@@ -21,6 +22,7 @@ import kotlin.reflect.KClass
 enum class HealthPoint(val label: String, val type: KClass<out Record>, val note: String? = null) {
     STEPS("Steps", StepsRecord::class),
     DISTANCE("Distance", DistanceRecord::class, "Estimated by the ring from your steps."),
+    CALORIES("Active calories", ActiveCaloriesBurnedRecord::class, "Estimated by the ring from your steps."),
     HEART("Heart rate", HeartRateRecord::class),
     RESTING("Resting heart rate", RestingHeartRateRecord::class, "Worked out by this app from each day's lowest readings."),
     SPO2("Blood oxygen", OxygenSaturationRecord::class),
@@ -74,6 +76,9 @@ object HealthConnect {
         val distance = walks.filter { it.meters > 0 }.map {
             DistanceRecord(at(it.start), offset(it.start), at(it.end), offset(it.end), Length.meters(it.meters.toDouble()), id("distance-${it.start}"))
         }
+        val calories = walks.filter { it.kcal > 0 }.map {
+            ActiveCaloriesBurnedRecord(at(it.start), offset(it.start), at(it.end), offset(it.end), Energy.kilocalories(it.kcal.toDouble()), id("calories-${it.start}"))
+        }
         // Export whole hours, so a repeat never replaces an hour with only part of its readings.
         val heart = store.heart(since / 3600 * 3600, until).groupBy { it.time / 3600 }.map { (hour, readings) ->
             val first = readings.first().time
@@ -110,7 +115,7 @@ object HealthConnect {
             SleepSessionRecord(at(s.start), offset(s.start), at(s.end), offset(s.end), id("sleep-${s.start}"),
                 stages = s.stages.map { SleepSessionRecord.Stage(at(it.start), at(it.end), it.stage.toHealthConnect()) })
         }
-        return listOf(steps, distance, heart, resting, spo2, hrv, breaths, pressure, sleep).flatten()
+        return listOf(steps, distance, calories, heart, resting, spo2, hrv, breaths, pressure, sleep).flatten()
     }
 
     private fun Stage.toHealthConnect() = when (this) {

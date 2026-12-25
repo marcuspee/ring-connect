@@ -1,6 +1,5 @@
 package com.ringconnect.app.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -11,12 +10,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.ringconnect.app.R
 import com.ringconnect.app.RingColor
 import com.ringconnect.app.UiState
@@ -199,16 +199,18 @@ private fun LazyListScope.day(state: UiState, actions: Actions, openRing: () -> 
 private fun Tiles(day: DaySummary) {
     val tiles = listOf(
         "Steps" to (day.steps?.let { "%,d".format(it) } ?: "–"),
+        "Distance" to (if (day.steps == null) "–" else "%.1f km".format(day.meters / 1000.0)),
+        "Active calories" to (if (day.steps == null) "–" else "%,d kcal".format(day.kcal)),
         "Asleep" to (day.asleepMinutes?.let(::duration) ?: "–"),
         "Resting heart rate" to (day.restingBpm?.let { "$it bpm" } ?: "–"),
         "Blood oxygen" to (day.spo2Average?.let { "$it%" } ?: "–"),
         "HRV" to (day.hrvAverage?.let { "$it ms" } ?: "–"),
         "Breathing rate" to (day.breathsAverage?.let { "$it /min" } ?: "–"),
         "Blood pressure" to (day.pressureAverage?.let { (s, d) -> "$s/$d" } ?: "–"),
-        "Distance" to (if (day.steps == null) "–" else "%.1f km".format(day.meters / 1000.0)),
     )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        tiles.chunked(2).forEach { row ->
+        // Steps gets the full width, and the rest go in pairs.
+        (listOf(tiles.take(1)) + tiles.drop(1).chunked(2)).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { (name, value) ->
                     Card(colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer), modifier = Modifier.weight(1f)) {
@@ -328,8 +330,27 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
 private fun Heading(text: String) = Text(text, Modifier.padding(top = 12.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall)
 
 @Composable
-private fun Expand(open: Boolean) =
-    Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(if (open) 180f else 0f), tint = MaterialTheme.colorScheme.primary)
+private fun OpenIcon() = Icon(painterResource(R.drawable.ic_open), null, tint = MaterialTheme.colorScheme.primary)
+
+/** A tile over the screen. It repeats progress and messages, because the ones on the screen are covered. */
+@Composable
+private fun Popup(title: String, state: UiState, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+        Card(
+            Modifier.padding(horizontal = 16.dp, vertical = 32.dp).widthIn(max = 480.dp).fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer),
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                Column(Modifier.weight(1f, fill = false).padding(top = 12.dp).verticalScroll(rememberScrollState()), content = content)
+                (state.busy ?: state.message)?.let {
+                    Divided()
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                }
+                TextButton(close, Modifier.align(Alignment.End).padding(top = 4.dp)) { Text("Done") }
+            }
+        }
+    }
 
 @Composable
 private fun Divided() = HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -348,7 +369,7 @@ private fun RingPanel(state: UiState, actions: Actions) {
     var open by rememberSaveable { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     Panel {
-        Column(Modifier.clickable(onClickLabel = if (open) "Hide ring settings" else "Show ring settings") { open = !open }) {
+        Column(Modifier.clickable(onClickLabel = "Open ring settings") { open = true }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RingImage(state.color)
                 Column(Modifier.padding(start = 12.dp)) {
@@ -360,37 +381,34 @@ private fun RingPanel(state: UiState, actions: Actions) {
                 Button(actions.sync, enabled = state.busy == null) { Text("Sync") }
                 Spacer(Modifier.weight(1f))
                 Text("Ring settings", Modifier.padding(end = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                Expand(open)
+                OpenIcon()
             }
         }
-        AnimatedVisibility(open) {
-            Column {
-                Divided()
-                Text("Ring color", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RingColor.entries.forEach { c -> FilterChip(state.color == c, { actions.setColor(c) }, label = { Text(c.label) }) }
-                }
-                Divided()
-                Text("Ring clock", style = MaterialTheme.typography.titleSmall)
-                Note("Your readings are saved with the ring's own time. Set the clock if it drifts, after the battery runs flat, or after travel or a daylight saving change.")
-                Spacer(Modifier.height(8.dp))
-                Note(clockNote(state))
-                OutlinedButton(actions.setClock, Modifier.padding(top = 8.dp), enabled = state.busy == null) { Text("Set ring clock") }
-                Divided()
-                SwitchRow(state.autoSync, actions.setAutoSync) {
-                    Text("Background sync", style = MaterialTheme.typography.titleSmall)
-                    Note("Syncs about once an hour while the ring is nearby. Android may delay it to save battery.")
-                    if (state.autoSync) Note(when {
-                        state.lastSync == null -> "Starts after your first sync."
-                        state.autoTime == null -> "Hasn't run yet."
-                        state.autoError == null -> "Last ran ${whenText(state.autoTime)}."
-                        else -> "Last tried ${whenText(state.autoTime)}. ${state.autoError}"
-                    })
-                }
-                Divided()
-                TextButton({ confirm = true }, enabled = state.busy == null) { Text("Remove ring") }
-            }
+    }
+    if (open) Popup("Ring settings", state, { open = false }) {
+        Text("Ring color", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RingColor.entries.forEach { c -> FilterChip(state.color == c, { actions.setColor(c) }, label = { Text(c.label) }) }
         }
+        Divided()
+        Text("Ring clock", style = MaterialTheme.typography.titleSmall)
+        Note("Your readings are saved with the ring's own time. Set the clock if it drifts, after the battery runs flat, or after travel or a daylight saving change.")
+        Spacer(Modifier.height(8.dp))
+        Note(clockNote(state))
+        OutlinedButton(actions.setClock, Modifier.padding(top = 8.dp), enabled = state.busy == null) { Text("Set ring clock") }
+        Divided()
+        SwitchRow(state.autoSync, actions.setAutoSync) {
+            Text("Background sync", style = MaterialTheme.typography.titleSmall)
+            Note("Syncs about once an hour while the ring is nearby. Android may delay it to save battery.")
+            if (state.autoSync) Note(when {
+                state.lastSync == null -> "Starts after your first sync."
+                state.autoTime == null -> "Hasn't run yet."
+                state.autoError == null -> "Last ran ${whenText(state.autoTime)}."
+                else -> "Last tried ${whenText(state.autoTime)}. ${state.autoError}"
+            })
+        }
+        Divided()
+        TextButton({ confirm = true }, enabled = state.busy == null) { Text("Remove ring") }
     }
     if (confirm) Confirm("Remove this ring?", "Data already on this phone is kept.", "Remove", { confirm = false }, actions.forget)
 }
@@ -404,34 +422,37 @@ private fun HealthPanel(state: UiState, actions: Actions) = Panel("Health Connec
     var open by rememberSaveable { mutableStateOf(false) }
     val chosen = HealthPoint.entries - state.healthOff
     val sent = if (state.healthEnabled) chosen.filter { it in state.healthAllowed } else emptyList()
+    val missing = if (state.healthEnabled) chosen - sent.toSet() else emptyList()
     SwitchRow(state.healthEnabled, actions.setHealth) { Note("Adds your ring's data to Health Connect after each sync.") }
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide data" else "Show data") { open = !open }.padding(vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open the list of data") { open = true }.padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text("Review data sent", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            Note(if (state.healthEnabled) "Sending ${sent.size} of ${HealthPoint.entries.size}" else "Nothing is being sent")
+            Note(when {
+                !state.healthEnabled -> "Nothing is being sent"
+                missing.isEmpty() -> "Sending ${sent.size} of ${HealthPoint.entries.size}"
+                else -> "Sending ${sent.size} of ${HealthPoint.entries.size}. ${missing.size} not allowed yet"
+            })
         }
-        Expand(open)
+        OpenIcon()
     }
-    if (state.healthEnabled && sent.size < chosen.size) {
-        Note("Not allowed in Health Connect yet: ${(chosen - sent.toSet()).joinToString { it.label.lowercase() }}.")
-        TextButton(actions.askHealthMissing) { Text("Allow the rest") }
-    }
-    AnimatedVisibility(open) {
-        Column {
-            HealthPoint.entries.forEach { p ->
-                // While Health Connect is off, the switches show what will be sent once it's on.
-                val on = if (state.healthEnabled) p in sent else p in chosen
-                SwitchRow(on, { actions.setHealthPoint(p, it) }) {
-                    Text(p.label)
-                    p.note?.let { Note(it) }
-                }
+    if (open) Popup("Data sent to Health Connect", state, { open = false }) {
+        if (missing.isNotEmpty()) {
+            Note("Not allowed in Health Connect yet: ${missing.joinToString { it.label.lowercase() }}.")
+            Button(actions.askHealthMissing, Modifier.padding(vertical = 8.dp)) { Text("Allow the rest") }
+        }
+        HealthPoint.entries.forEach { p ->
+            // While Health Connect is off, the switches show what will be sent once it's on.
+            val on = if (state.healthEnabled) p in sent else p in chosen
+            SwitchRow(on, { actions.setHealthPoint(p, it) }) {
+                Text(p.label)
+                p.note?.let { Note(it) }
             }
-            Note("Turning something off stops new data. What's already in Health Connect stays until you delete it there.")
-            TextButton(actions.openHealth) { Text("Open Health Connect") }
         }
+        Note("Turning something off stops new data. What's already in Health Connect stays until you delete it there.")
+        TextButton(actions.openHealth) { Text("Open Health Connect") }
     }
 }
 
