@@ -13,7 +13,7 @@ The earlier plan to add the ring to Gadgetbridge is no longer being followed. `d
 - Sleep is untested on the real ring (it had none stored). HRV values look doubtful.
 - Version 0.2.0 adds hourly background sync and a ring clock check. Tested against a simulated ring only.
 - Version 0.3.0 adds breathing rate and the ring's blood pressure estimate, in the app and Health Connect.
-- Version 0.4.0 adds a clock test, which tries two possible formats for setting the ring's clock. Not yet run on the real ring. There is no normal way to set the clock until one is confirmed.
+- Version 0.4.0 adds a clock test, which tries two possible formats for setting the ring's clock. On the real ring, option A (seconds) set a wildly wrong time, and opening the Health Ring app fixed it. Option B (date and time fields) is not yet tested. There is no normal way to set the clock until a format is confirmed.
 - `docs/protocol.md` lists every protocol fact, its source and its status.
 
 ## Rules
@@ -37,7 +37,7 @@ The earlier plan to add the ring to Gadgetbridge is no longer being followed. `d
 - If needed, `gatt_dump.txt` (nRF Connect service/characteristic list) or `btsnoop_hci.log` (HCI snoop capture of a full sync from the stock app or Ringlo). See `docs/capture-guide.md`.
 
 ## Next steps
-1. Run the clock test on the real ring and record the result in `docs/protocol.md`.
+1. Run option B of the clock test on the real ring and record the result in `docs/protocol.md`.
 2. Check hourly background sync on the real phone.
 3. Sync a night of sleep and check the sleep record layout.
 4. Compare steps, heart rate, SpO2, HRV and sleep with the stock app, then check the values shown in Health Connect.

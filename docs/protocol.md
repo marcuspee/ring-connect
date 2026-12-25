@@ -32,10 +32,13 @@ Sources:
 
 ## Not used by the app
 
-- Setting the ring's time is `0100` (SDK constant). HYPOTHESIS. Only the app's clock test sends it:
+- Setting the ring's time is `0100` (SDK constant). CONFIRMED that it changes the clock; the right payload is still a
+  HYPOTHESIS. Only the app's clock test sends it:
   - Option A: a public project that analysed the SDK for a different watch
     (`github.com/yucheng-watch-s26/yucheng-watch-s26.github.io`) sends seconds since 2000-01-01 as 4 bytes.
-  - Option B, from recall: year (2 bytes), month, day, hour, minute, second, weekday (Monday is 0).
+    REJECTED by the clock test on the real ring: the clock moved about 16,615 days ahead instead of an hour. Don't send
+    it again. Opening the Health Ring app put the clock right.
+  - Option B, from recall: year (2 bytes), month, day, hour, minute, second, weekday (Monday is 0). Not yet tested.
   - Neither has been seen in a capture.
   - Time zone: that project sends UTC. PulseLoop's hardware notes for similar rings, and this ring's own records, use
     local time. The test sends local time.
