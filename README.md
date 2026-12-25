@@ -1,36 +1,136 @@
 # Ring Connect
 
-An Android app that syncs steps, distance, active calories, heart rate, blood oxygen, breathing rate, estimated blood pressure, HRV and sleep from a Brookstone Smart Ring
-(or another ring using the YCBT protocol) straight to your phone. No account, subscription or internet access.
+An Android app that syncs a Brookstone Smart Ring straight to your phone, with no account, subscription or internet access.
+It may also work with other rings that use the same Bluetooth protocol, called YCBT.
 
-**Status:** working on a real Brookstone ring. Sleep stages and HRV haven't been compared with the original app yet,
-and HRV values look doubtful. See [the protocol notes](docs/protocol.md) for what is confirmed and what isn't.
+**[Download the latest APK](https://github.com/marcuspee/ring-connect/releases/latest)** · Android 9 or later
 
-- Day view, 7 and 30 day trends, live heart rate and blood oxygen
-- Hourly background sync, which starts after your first sync and can be turned off
-- Checks whether the ring's clock looks right, and can set it
-- Optional Health Connect export with a switch for each kind of data, and CSV export
-- Never sends delete, reset or firmware commands to the ring. The only setting it can change is the clock, when you ask it to
+<p>
+  <img src="docs/screenshots/day-light.png" width="200" alt="Day tab in light mode">
+  <img src="docs/screenshots/day-dark.png" width="200" alt="Day tab in dark mode">
+  <img src="docs/screenshots/trends.png" width="200" alt="Trends tab with a week of charts">
+  <img src="docs/screenshots/ring-settings.png" width="200" alt="Ring settings pop-up">
+</p>
+
+The screenshots use made-up data.
+
+## Features
+
+**Your data**
+- Steps, distance and active calories
+- Heart rate through the day, and resting heart rate
+- Blood oxygen, breathing rate and heart rate variability (HRV)
+- Blood pressure, as estimated by the ring
+- Sleep, with deep, light, REM and awake stages
+- A view for each day, and trends over 7 or 30 days
+- Live heart rate and blood oxygen measurements
+
+**Syncing**
+- Sync by hand, or about once an hour in the background
+- Checks whether the ring's clock looks right, and can set it to your phone's time
+
+**Sharing, if you want it**
+- Health Connect, with a switch for each kind of data
+- CSV export
+
+**Privacy**
+- Everything stays on your phone. The app doesn't have permission to use the internet.
+- The app never sends delete, reset or firmware commands to the ring. The only setting it changes is the clock, and only when you ask it to.
+
+### What to know about accuracy
+
+This app is for general wellness. It isn't a medical device.
+
+- HRV values can jump around and look doubtful.
+- Blood pressure is only an estimate. Don't use it for health decisions.
+- Sleep stages, distance and calories haven't been compared with the original app yet.
+
+## Supported rings
+
+| Ring | Original app | Status |
+|---|---|---|
+| Brookstone Smart Ring Health Tracker (Bluetooth name `BROOKSTONE ####`) | Health Ring | **Works.** The only ring this app has been tested on |
+| R10M, R99 (calls itself R11M), and Colmi or Yawell rings sold with the SmartHealth app | SmartHealth | **May work.** Other projects report that they use YCBT ([1], [2]) |
+| TK5, DL110 family | SmartHealth or YCBT Life | **May work.** Reported to use YCBT ([1], [3]) |
+| Colmi R02, R03, R06, R09, R10 and others sold with the QRing app | QRing | **Not supported.** They use a different protocol |
+| Oura, Ultrahuman, RingConn, Samsung | Their own apps | **Not supported** |
+
+**Go by the original app, not the model name.** The same model can be sold with different firmware: an R10 made for SmartHealth may work,
+but an R10 made for QRing won't.
+
+To check your ring, add it in the app. Ring Connect looks for the YCBT Bluetooth service (`be940000-7333-be46-b7ae-689e71722bd5`)
+and tells you if the ring doesn't have it. This check only reads from the ring. A ring that passes could still store some data differently,
+so compare the first few days with its original app.
+
+### Chips
+
+What matters is the firmware's protocol, not the chip. We don't know which chip the Brookstone ring uses.
+Other projects report YCBT on rings with several chips, and they don't always agree:
+
+| Chip | Reported in |
+|---|---|
+| Realtek RTL8762 family | Colmi and Yawell SmartHealth rings ([1]). QRing versions use it too, and those aren't supported |
+| JieLi | TK5, exact chip unknown ([1]), and R99, as AC632N ([2]) |
+| Nordic nRF52 | R99. The same source also says JieLi ([2]) |
+| Actions ATS8266 | DL110 family ([3]) |
+
+[1]: https://sakshambhutani.xyz/PulseLoopiOS/hardware/
+[2]: https://github.com/Germangalia/vitals-smart-ring-app
+[3]: https://ringlo-c971b.web.app/
+
+Tried it on another ring? [Open an issue](https://github.com/marcuspee/ring-connect/issues) and say whether it worked.
 
 ## Install
 
-Needs Android 9 or later. Build the APK, or use one you've been given, and open it on your phone.
+1. On your phone, open the [latest release](https://github.com/marcuspee/ring-connect/releases/latest) and download the `.apk` file.
+2. Open the file. If Android asks, allow your browser or file manager to install unknown apps. On a Samsung phone, you may need to turn off Auto Blocker first.
+3. Close Health Ring, SmartHealth, Ringlo, Gadgetbridge and any other app that uses the ring. A ring talks to one app at a time.
+4. Open Ring Connect, go to the **Ring** tab and tap **Search**. Allow the permission it asks for, then choose your ring.
+5. Tap **Sync**. Background sync starts after this first sync.
+6. To use Health Connect, turn it on in the **Ring** tab and allow the data you want to send. Tap **Review data sent** to change it later.
 
-    gradle :app:assembleDebug        # Gradle 9.8.2, JDK 21, Android SDK platform 37.1
-    gradle :app:testDebugUnitTest    # also draws every screen into app/build/screens
+To update, install the newer APK over the old one. Your data is kept.
 
-Close Ringlo, Gadgetbridge and the Health Ring app before connecting: a ring talks to one app at a time.
+## Build it yourself
+
+You need:
+- JDK 21
+- Gradle 9.8.2 (the repo has no Gradle wrapper)
+- Android SDK with platform 37.1, and `ANDROID_HOME` set to its folder
+
+```sh
+git clone https://github.com/marcuspee/ring-connect.git
+cd ring-connect
+gradle :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+To run the tests, which also draw every screen into `app/build/screens`:
+
+```sh
+gradle :app:testDebugUnitTest
+```
+
+Your own build is signed with your own key, so Android won't install it over the released APK. Export your data as CSV, then uninstall
+the released app first. Uninstalling deletes the data the app has saved on your phone.
 
 ## Limits
 
-- Background sync runs about once an hour, but Android may delay it to save battery, and the ring has to be nearby.
-- Sets the ring's clock only when you tap Set ring clock. Do that after travel, a clock change or a flat battery.
+- Android may delay background sync to save battery, and the ring has to be nearby.
+- The app can't read the ring's clock directly. It compares the newest reading with your phone's time, so it's only accurate to about 30 minutes.
+- Set the ring's clock after travel, a daylight saving change or a flat battery.
 
 ## Report a problem
 
-In the app, open Ring > Diagnostics, tap **Share log without readings**, and attach the file to a [new issue](https://github.com/marcuspee/ring-connect/issues).
-Issues are public. Don't attach the full log: it contains your health readings.
+In the app, open **Ring > Diagnostics**, tap **Share log without readings**, and attach the file to a [new issue](https://github.com/marcuspee/ring-connect/issues).
 
-This repository is public. Never commit diagnostic logs or Bluetooth captures: they contain health data.
+Issues are public. Don't attach the full log, because it contains your health readings. Never commit logs or Bluetooth captures to this repo.
 
-The earlier plan to add the ring to Gadgetbridge is kept in [docs/PLAN.md](docs/PLAN.md) but is no longer being followed.
+## More
+
+- [Protocol notes](docs/protocol.md): what is confirmed on a real ring and what isn't
+- [Capture guide](docs/capture-guide.md): how to record a ring's Bluetooth traffic
+- [Gadgetbridge plan](docs/PLAN.md): an earlier idea, no longer being followed
+
+Ring Connect is an independent project. It isn't connected to Brookstone, the makers of Health Ring, or Ringlo.
+Released under the [GPL-3.0 license](LICENSE).
