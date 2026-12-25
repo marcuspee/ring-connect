@@ -2,6 +2,8 @@
 
 An Android app that syncs a Brookstone Smart Ring straight to your phone, with no account, subscription or internet access.
 It may also work with other rings that use the same Bluetooth protocol, called YCBT.
+# Why This Exists
+This exists because I got this nice, affordable Brookstone Smart Ring for Christmas and I didn't want to pay for a subscription to get basic health data out of it, and the included app was out of date and does not share data with "Health Connect" on my Samsung device. Hence with the help of Claude Code, this project was born, primarily to serve me - but I am not closing this off from the public!
 
 **[Download the latest APK](https://github.com/marcuspee/ring-connect/releases/latest)** · Android 9 or later
 
@@ -137,5 +139,5 @@ Issues are public. Don't attach the full log, because it contains your health re
 - [Capture guide](docs/capture-guide.md): how to record a ring's Bluetooth traffic
 - [Gadgetbridge plan](docs/PLAN.md): an earlier idea, no longer being followed
 
-Ring Connect is an independent project. It isn't connected to Brookstone, the makers of Health Ring, or Ringlo.
+Ring Connect is an independent project. It isn't connected to Brookstone.
 Released under the [GPL-3.0 license](LICENSE).
