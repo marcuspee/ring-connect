@@ -91,6 +91,9 @@ Tried it on another ring? [Open an issue](https://github.com/marcuspee/ring-conn
 
 To update, install the newer APK over the old one. Your data is kept.
 
+Every release is signed with the same key. Its certificate's SHA-256 fingerprint is
+`27811135c794d656753a89a0085a632146c5e82178152c807fe85a4eaac16d08`, which you can check with `apksigner verify --print-certs`.
+
 ## Build it yourself
 
 You need:
@@ -110,6 +113,8 @@ To run the tests, which also draw every screen into `app/build/screens`:
 ```sh
 gradle :app:testDebugUnitTest
 ```
+
+`gradle :app:assembleRelease` makes an unsigned APK unless you add your own key in `signing/`, which is never committed.
 
 Your own build is signed with your own key, so Android won't install it over the released APK. Export your data as CSV, then uninstall
 the released app first. Uninstalling deletes the data the app has saved on your phone.

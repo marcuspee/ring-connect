@@ -7,7 +7,7 @@ Goal: sync stored steps, heart rate, SpO2, breathing rate, estimated blood press
 The earlier plan to add the ring to Gadgetbridge is no longer being followed. `docs/PLAN.md`, `docs/driver-anatomy.md` and `docs/build-notes.md` are kept for reference only.
 
 ## Status
-Version 0.6.0. The user reports that everything works on their real ring (0.5.0, 2026-12-25). The work now is mostly UI and default settings, not new ring features.
+Version 0.6.0, the first public release. The user reported that everything works on their real ring in 0.5.0 (2026-12-25). The work now is mostly UI and default settings, not new ring features.
 
 - Ring BLE name: `BROOKSTONE ####` (four-digit suffix; actual value kept out of this public repo).
 - The ring uses the YCBT protocol, CONFIRMED on the real ring. `docs/protocol.md` lists every protocol fact, its source and its status.
@@ -61,6 +61,14 @@ Version 0.6.0. The user reports that everything works on their real ring (0.5.0,
 - Kotlin, Jetpack Compose, SQLite, Health Connect client. Package `com.ringconnect.app` under `app/src/main/java`.
 - `protocol/` frames, records and commands; `ble/` ring connection; `data/` storage, summaries and diagnostic log; `health/` Health Connect export; `ui/` screens. `RingRepository` does the syncing; `SyncJob` runs it hourly.
 - Build: `gradle :app:assembleDebug`. Test: `gradle :app:testDebugUnitTest` (also draws the screens into `app/build/screens`). Versions are in `README.md`.
+
+## Releases
+- Releases are built with `gradle :app:assembleRelease` and signed with the permanent key. The user keeps the key. To build a release, ask them for the `signing` folder (`ring-connect-release.p12` and `signing.properties`) and put it in the repo root, where it is gitignored.
+- Never commit, print or upload the key or its password. Never replace the key: updates signed with another one won't install.
+- Before sending an APK, check that its certificate SHA-256 is `27811135c794d656753a89a0085a632146c5e82178152c807fe85a4eaac16d08`.
+- 0.6.0 was also signed with a key handover (APK Signature Scheme v3 lineage), so it installs over the user's earlier debug builds. Later releases don't need that.
+- Raise `versionCode` and `versionName` for every release after 0.6.0.
+- Claude can't create GitHub releases from a cloud session. Give the user the APK, the notes and a pre-filled release link.
 
 ## Inputs I will provide (put in `./captures/`, gitignored)
 - The app's diagnostic log from a real sync.
