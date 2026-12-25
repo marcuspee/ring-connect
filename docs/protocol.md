@@ -1,7 +1,7 @@
 # YCBT protocol notes
 
 CONFIRMED means seen in a diagnostic log from the real Brookstone ring (app version 0.1.0, 2026-12-25). Values have
-not yet been compared with the Health Ring app.
+not yet been compared with the original app.
 
 Sources:
 - **SDK**: constants and documentation in the manufacturer's public Android SDK

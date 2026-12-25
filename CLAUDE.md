@@ -1,13 +1,13 @@
 # CLAUDE.md
 
 ## Project
-Ring Connect: a standalone Android app that syncs the Brookstone Smart Ring Health Tracker (stock app "Health Ring", package `com.yucheng.healthring`).
-Goal: sync stored steps, heart rate, SpO2, breathing rate, estimated blood pressure, HRV and sleep to the phone locally (no cloud, no account, no subscription), show them, and export to Health Connect and CSV. Similar in function to Ringlo, but an original app: do not copy Ringlo's name, design or code.
+Ring Connect: a standalone Android app for Brookstone rings, built for and tested on the Brookstone Smart Ring Health Tracker. Other rings are out of scope.
+Goal: sync stored steps, heart rate, SpO2, breathing rate, estimated blood pressure, HRV and sleep to the phone locally (no cloud, no account, no subscription), show them, and export to Health Connect and CSV. It is an original app: do not copy another app's name, design or code.
 
 The earlier plan to add the ring to Gadgetbridge is no longer being followed. `docs/PLAN.md`, `docs/driver-anatomy.md` and `docs/build-notes.md` are kept for reference only.
 
 ## Status
-0.6.0 is the first public release. 0.6.1 adds the fixes from a security audit of 0.6.0. The user reported (2026-12-25) that the app works great with their real ring on a Samsung Fold 5, and is still testing sleep. The work now is mostly UI and default settings, not new ring features.
+0.6.0 is the first public release. 0.6.1 adds the fixes from a security audit of 0.6.0, and names only Brookstone rings. The user reported (2026-12-25) that the app works great with their real ring on a Samsung Fold 5, and is still testing sleep. The work now is mostly UI and default settings, not new ring features.
 
 - Ring BLE name: `BROOKSTONE ####` (four-digit suffix; actual value kept out of this public repo).
 - The ring uses the YCBT protocol, CONFIRMED on the real ring. `docs/protocol.md` lists every protocol fact, its source and its status.
@@ -21,11 +21,13 @@ The earlier plan to add the ring to Gadgetbridge is no longer being followed. `d
 - Checks and sets the ring's clock. The format was CONFIRMED by a clock test on the real ring.
 - Ring picture in a chosen color, own tab icons, light and dark themes.
 - Diagnostic log that can be shared with the health readings hidden.
+- First public release, signed with a permanent key. Security audit done, and its fixes made in 0.6.1.
 
 ## Goals
 1. Refine the UI: clear, uncluttered screens, with less-used settings nested behind a tile.
 2. Good defaults, so the app works without visiting settings.
 3. Keep syncing reliable and private while doing so.
+4. Confirm sleep with real nights.
 
 ## Defaults
 | Setting | Default |
@@ -47,10 +49,11 @@ The earlier plan to add the ring to Gadgetbridge is no longer being followed. `d
 - New data shown in the app should also be added to `HealthPoint` in `health/HealthConnect.kt` and to the manifest, if Health Connect has a type for it.
 
 ## Rules
-- Do not copy code from Ringlo, the vendor SDK or incompatibly licensed projects. Reference implementations may be read for protocol facts only; document the source of each fact.
+- Do not name the ring's original app or other ring apps in this app, its README or this file. Say "the original app" where it matters.
+- Do not copy code from other ring apps, the vendor SDK or incompatibly licensed projects. Reference implementations may be read for protocol facts only; document the source of each fact.
 - Treat all captures and logs, including the app's diagnostic log, as private health data. Never commit raw btsnoop/GATT dumps or logs with identifiers (MAC address, serials) to the repo. Redact before sharing.
 - The app sends people to GitHub issues, which are public. Keep "Share log without readings" free of health readings and identifiers.
-- Only write these to the real ring: commands observed in captures from the stock app, and the read and measure commands already listed in `docs/protocol.md` (device info `0200`, history `0502` `0504` `0506` `0509`, block-end reply `0580`, measure `032F`). Ask before adding any other command.
+- Only write these to the real ring: commands observed in captures from the original app, and the read and measure commands already listed in `docs/protocol.md` (device info `0200`, history `0502` `0504` `0506` `0509`, block-end reply `0580`, measure `032F`). Ask before adding any other command.
 - Never write to unknown BLE characteristics. No delete, reset, settings or firmware/OTA commands, except setting the clock as below.
 - Set clock (`0100`) may be sent only when the user taps Set ring clock, only with this phone's local time, and only in the confirmed format in `docs/protocol.md`. Never send it from Sync, Measure or background sync.
 - Write to the ring only after the user taps Sync, Measure or Set ring clock, or during hourly background sync. Connecting must stay read-only.
@@ -77,14 +80,14 @@ The earlier plan to add the ring to Gadgetbridge is no longer being followed. `d
 
 ## Inputs I will provide (put in `./captures/`, gitignored)
 - The app's diagnostic log from a real sync.
-- If needed, `gatt_dump.txt` (nRF Connect service/characteristic list) or `btsnoop_hci.log` (HCI snoop capture of a full sync from the stock app or Ringlo). See `docs/capture-guide.md`.
+- If needed, `gatt_dump.txt` (nRF Connect service/characteristic list) or `btsnoop_hci.log` (HCI snoop capture of a full sync from the original app). See `docs/capture-guide.md`.
 
 ## Still to check
-1. Sleep stages for a real night against the stock app.
-2. HRV against the stock app.
+1. Sleep stages for a real night against the original app.
+2. HRV against the original app.
 3. The values shown in Health Connect, including distance, active calories, resting heart rate and HRV, which 0.6.0 added.
 
 ## Validation
-- Compare every parsed value against the stock app or Ringlo for the same time range (units, off-by-one-hour timezone bugs, duplicates, missing records).
+- Compare every parsed value against the original app for the same time range (units, off-by-one-hour timezone bugs, duplicates, missing records).
 - Add unit tests for the frame parser using redacted sample frames.
 - Build and test on a real Android device with the real ring.

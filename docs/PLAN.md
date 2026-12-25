@@ -16,7 +16,7 @@ Companion documents: [capture guide](capture-guide.md), [driver anatomy](driver-
 | Gadgetbridge 2026.11.1 has no YCBT, Yucheng or Brookstone code | CONFIRMED | Search of the release source |
 | Its generic heart-rate handler does not offer data fetching | CONFIRMED | Same source; matches the "does not support sync" message |
 | The ring exposes the standard Heart Rate service | HYPOTHESIS | That handler only claims devices advertising it. Check in GATT dump |
-| The ring speaks YCBT | HYPOTHESIS | App package name `com.yucheng.healthring`; Ringlo's supported list |
+| The ring speaks YCBT | HYPOTHESIS | The manufacturer's name in the original app's package name; another app's list of supported rings |
 | YCBT uses service `be940000-…`, commands and replies on `be940001-…`, data stream on `be940003-…` | HYPOTHESIS | Web search summaries of public projects; not checked on this ring |
 | Frames use CRC-16/CCITT-FALSE, and the length field covers header and CRC | HYPOTHESIS | Same |
 
@@ -30,7 +30,7 @@ decompiled, or confidential sources". This is stricter than our own rule of read
 for facts. So:
 
 - The protocol is derived from **our own captures**. `docs/protocol.md` cites a capture for each fact.
-- Do not decompile the stock app or Ringlo, and do not read YCBT SDK code.
+- Do not decompile the stock app or other ring apps, and do not read YCBT SDK code.
 - Do not read other YCBT projects' code unless their origin is known to be clean. At least one
   found in search links to a decompiled SDK. None have been opened for this plan.
 
@@ -120,7 +120,7 @@ Generic SpO2 and sleep stage tables. Stage codes are mapped only from nights com
 
 ## Validation
 
-Compare the same time range against the stock app (or Ringlo) after milestones 5, 6 and 7.
+Compare the same time range against the stock app after milestones 5, 6 and 7.
 
 | Check | Pass |
 |---|---|

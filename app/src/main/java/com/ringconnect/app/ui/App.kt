@@ -268,7 +268,7 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
     if (state.ring == null) {
         item("find") {
             Panel("Find your ring") {
-                Note("Close Ringlo, Gadgetbridge and the Health Ring app first. A ring connects to one app at a time.")
+                Note("Close any other app that uses your ring first, including the one it came with. A ring connects to one app at a time.")
                 Button(actions.scan, Modifier.padding(top = 12.dp), enabled = !state.scanning && state.busy == null) {
                     Text(if (state.scanning) "Searching…" else "Search")
                 }
