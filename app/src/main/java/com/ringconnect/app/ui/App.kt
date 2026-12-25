@@ -155,7 +155,8 @@ private fun LazyListScope.day(state: UiState, actions: Actions, openRing: () -> 
             HeartChart(day.heart, day.date)
         }
     }
-    item("disclaimer") { Note("For general wellness only. Not a medical device.") }
+    item("disclaimer") { Note("For general wellness only. Not a medical device." +
+        if (day.pressureAverage != null) " Blood pressure is the ring's estimate. Don't use it for health decisions." else "") }
 }
 
 @Composable
@@ -166,6 +167,8 @@ private fun Tiles(day: DaySummary) {
         "Resting heart rate" to (day.restingBpm?.let { "$it bpm" } ?: "–"),
         "Blood oxygen" to (day.spo2Average?.let { "$it%" } ?: "–"),
         "HRV" to (day.hrvAverage?.let { "$it ms" } ?: "–"),
+        "Breathing rate" to (day.breathsAverage?.let { "$it /min" } ?: "–"),
+        "Blood pressure" to (day.pressureAverage?.let { (s, d) -> "$s/$d" } ?: "–"),
         "Distance" to (if (day.steps == null) "–" else "%.1f km".format(day.meters / 1000.0)),
     )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -293,10 +296,15 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
         Panel("Health Connect") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Note(if (state.healthAvailable) "Add steps, heart rate, blood oxygen and sleep after each sync."
+                    Note(if (state.healthAvailable) "Add steps, heart rate, blood oxygen, breathing rate, blood pressure and sleep after each sync."
                     else "Health Connect isn't available on this phone.")
                 }
                 Switch(state.healthEnabled, actions.setHealth, enabled = state.healthAvailable)
+            }
+            if (state.healthMore) {
+                Spacer(Modifier.height(8.dp))
+                Note("Breathing rate or blood pressure isn't allowed yet.")
+                TextButton({ actions.setHealth(true) }) { Text("Choose what to allow") }
             }
         }
     }

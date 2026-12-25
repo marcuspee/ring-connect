@@ -33,7 +33,7 @@ class ScreensTest {
             val len = if (s == Stage.AWAKE) 360L else r.nextLong(900, 2400); SleepStage(t, t + len, s).also { t += len }
         }
         val heart = (0 until 200).filter { it !in 90..115 }.map { HeartRecord(at + it * 360L, if (it < 65) r.nextInt(52, 60) else r.nextInt(66, 110)) }
-        return DaySummary(d, r.nextInt(3000, 11000), 5400, 210, heart, List(8) { VitalsRecord(at + it * 3600L, r.nextInt(95, 99), r.nextInt(35, 60), 14) },
+        return DaySummary(d, r.nextInt(3000, 11000), 5400, 210, heart, List(8) { VitalsRecord(at + it * 3600L, r.nextInt(95, 99), r.nextInt(35, 60), 14, r.nextInt(110, 122), r.nextInt(70, 80)) },
             listOf(SleepRecord(stages.first().start, stages.last().end, stages)))
     }
 
@@ -55,7 +55,7 @@ class ScreensTest {
     @Test @Config(qualifiers = "w400dp-h1500dp-night-xhdpi") fun dayDark() = draw("day-dark", state, Tab.DAY)
     @Test fun trends() = draw("trends", state, Tab.TRENDS)
     @Test fun trends30() = draw("trends30", state.copy(trendDays = 30, trend = (29 downTo 0).map { if (it in 10..12) DaySummary(today.minusDays(it.toLong()), null, 0, 0, emptyList(), emptyList(), emptyList()) else sample(today.minusDays(it.toLong())) }), Tab.TRENDS)
-    @Test fun ring() = draw("ring", state.copy(liveLabel = "Heart rate", liveValue = 71), Tab.RING)
+    @Test fun ring() = draw("ring", state.copy(liveLabel = "Heart rate", liveValue = 71, healthMore = true), Tab.RING)
     @Test fun firstRun() = draw("first-run", UiState(day = DaySummary(today, null, 0, 0, emptyList(), emptyList(), emptyList())), Tab.RING)
     @Test fun emptyDay() = draw("empty", state.copy(busy = "Reading sleep", day = DaySummary(today, null, 0, 0, emptyList(), emptyList(), emptyList())), Tab.DAY)
 }

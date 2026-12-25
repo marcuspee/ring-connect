@@ -36,6 +36,8 @@ data class UiState(
     val liveValue: Int? = null,
     val healthAvailable: Boolean = false,
     val healthEnabled: Boolean = false,
+    /** Health Connect is on, but breathing rate or blood pressure isn't allowed. */
+    val healthMore: Boolean = false,
     val autoSync: Boolean = true,
     /** When the last background sync was tried, and why it failed if it did. */
     val autoTime: Long? = null,
@@ -80,7 +82,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             store.day(date) to (s.trendDays - 1 downTo 0).map { store.day(today.minusDays(it.toLong())) }
         }
         val health = repository.healthOn()
-        _state.update { it.withPrefs().copy(date = date, today = today, day = day, trend = trend, healthEnabled = health) }
+        val more = health && !runCatching { HealthConnect.hasAllPermissions(context) }.getOrDefault(true)
+        _state.update { it.withPrefs().copy(date = date, today = today, day = day, trend = trend, healthEnabled = health, healthMore = more) }
     }
 
     fun showDate(date: LocalDate) { _state.update { it.copy(date = date) }; refresh() }
@@ -175,19 +178,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun healthPermissionResult(granted: Set<String>) {
-        val ok = granted.containsAll(HealthConnect.permissions)
-        prefs.edit().putBoolean("health", ok).apply()
-        _state.update { it.copy(healthEnabled = ok) }
+    fun healthPermissionResult() {
         viewModelScope.launch {
-            if (!ok) say("Health Connect needs all four permissions to be turned on.")
+            val ok = runCatching { HealthConnect.hasPermissions(context) }.getOrDefault(false)
+            // Starting from the beginning also adds past readings for anything newly allowed.
+            prefs.edit().putBoolean("health", ok).remove("exported").apply()
+            refresh().join()
+            if (!ok) say("Health Connect needs steps, heart rate, blood oxygen and sleep to be turned on.")
             else say(if (repository.export()) "Health Connect is on. New data is added after each sync." else "Health Connect couldn't be updated.")
         }
     }
 
     fun disableHealth() {
         prefs.edit().putBoolean("health", false).apply()
-        _state.update { it.copy(healthEnabled = false) }
+        _state.update { it.copy(healthEnabled = false, healthMore = false) }
     }
 
     fun shareCsv(from: Context) = share(from, "ring-data.csv", "text/csv") { store.toCsv() }

@@ -17,6 +17,11 @@ data class DaySummary(
     val restingBpm: Int? = heart.map { it.bpm }.sorted().takeIf { it.size >= 10 }?.let { it.take(it.size / 10).average().toInt() }
     val spo2Average: Int? = vitals.mapNotNull { it.spo2 }.average().takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
     val hrvAverage: Int? = vitals.mapNotNull { it.hrvMs }.average().takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
+    val breathsAverage: Int? = vitals.mapNotNull { it.breathsPerMinute }.average().takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
+
+    /** Average systolic and diastolic. */
+    val pressureAverage: Pair<Int, Int>? = vitals.filter { it.systolic != null && it.diastolic != null }.takeIf { it.isNotEmpty() }
+        ?.let { v -> Math.round(v.map { it.systolic!! }.average()).toInt() to Math.round(v.map { it.diastolic!! }.average()).toInt() }
     val asleepMinutes: Int? = sleep.flatMap { it.stages }.filter { it.stage != Stage.AWAKE }
         .takeIf { it.isNotEmpty() }?.sumOf { it.end - it.start }?.let { (it / 60).toInt() }
 
@@ -59,6 +64,8 @@ fun Store.toCsv(): String = buildString {
         v.spo2?.let { appendLine("spo2,${iso(v.time)},,$it") }
         v.hrvMs?.let { appendLine("hrv,${iso(v.time)},,$it") }
         v.breathsPerMinute?.let { appendLine("respiratory_rate,${iso(v.time)},,$it") }
+        v.systolic?.let { appendLine("blood_pressure_systolic_estimate,${iso(v.time)},,$it") }
+        v.diastolic?.let { appendLine("blood_pressure_diastolic_estimate,${iso(v.time)},,$it") }
     }
     sleep(0, all).flatMap { it.stages }.forEach { appendLine("sleep_${it.stage.name.lowercase()},${iso(it.start)},${iso(it.end)},") }
 }

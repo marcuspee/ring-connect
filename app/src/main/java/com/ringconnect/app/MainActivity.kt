@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
         afterPermission = null
     }
     private val health = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
-        model.healthPermissionResult(it)
+        model.healthPermissionResult()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

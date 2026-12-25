@@ -19,7 +19,7 @@ Sources:
 | Times are seconds since 2000-01-01 in local time | SDK constant names, Recall | CONFIRMED |
 | Step record (14): start, end, steps, metres, kcal | Recall | CONFIRMED for times and steps, which add up to the running total in the combined record. Metres and kcal are plausible |
 | Heart record (6): time, a zero byte, bpm | Recall | CONFIRMED: matches the combined record |
-| Combined record (20): time, running steps, heart rate, systolic, diastolic, SpO2, breathing rate | Recall | CONFIRMED for steps and heart rate. The rest are plausible |
+| Combined record (20): time, running steps, heart rate, systolic, diastolic, SpO2, breathing rate | Recall | CONFIRMED for steps and heart rate. HYPOTHESIS for the rest, which are plausible |
 | Combined record byte 11 is HRV, byte 12 is CVRR | Recall | HYPOTHESIS: byte 11 varies more than HRV should |
 | Combined record bytes 13 and 14 are temperature. This ring always sends `00 0F`, which appears to mean no reading | SDK field list, Recall | HYPOTHESIS |
 | Combined record byte 17 is blood sugar times 10 | SDK field list, Recall | HYPOTHESIS |
@@ -28,11 +28,18 @@ Sources:
 | Sleep stages: `F1` deep, `F2` light, `F3` REM, `F4` awake | SDK | HYPOTHESIS |
 | Measure `032F`: payload is on/off, then type (0 heart, 2 blood oxygen). Live values arrive as `0601` and `0602` | SDK | HYPOTHESIS |
 | Reading history doesn't delete it from the ring | SDK | HYPOTHESIS |
-| Take steps, heart rate and sleep from their own records, not the combined one | SDK | HYPOTHESIS |
+| Take steps, heart rate, blood pressure and sleep from their own records, not the combined one. The app still takes blood pressure from the combined record, because its own command (`0508`) isn't on the allowed list | SDK | HYPOTHESIS |
 
 ## Not used by the app
 
-- The SDK can set the ring's time (`0100`) but documents no command to read it. The app compares the newest heart
+- Setting the ring's time is `0100` (SDK constant). HYPOTHESIS, and not safe to send yet:
+  - Payload: a public project that analysed the SDK for a different watch
+    (`github.com/yucheng-watch-s26/yucheng-watch-s26.github.io`) sends seconds since 2000-01-01 as 4 bytes. Recall says
+    year (2 bytes), month, day, hour, minute, second, weekday. Neither has been seen in a capture.
+  - Time zone: that project sends UTC. PulseLoop's hardware notes for similar rings, and this ring's own records, use
+    local time.
+  - A capture of the Health Ring app connecting should settle both.
+- No command to read the ring's time was found in the SDK or in public projects. The app compares the newest heart
   reading with the phone's time instead.
 - The SDK has a read command listing the features a device supports (`0201`). Its reply layout is unknown.
 - The ring also has the standard Bluetooth heart rate service (`180D`).

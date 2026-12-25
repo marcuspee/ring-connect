@@ -8,26 +8,39 @@ import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Percentage
+import androidx.health.connect.client.units.Pressure
 import com.ringconnect.app.data.Store
 import com.ringconnect.app.protocol.*
 import java.time.Instant
 import java.time.ZoneId
 
 object HealthConnect {
-    val permissions = setOf(
+    private val required = setOf(
         StepsRecord::class, HeartRateRecord::class, OxygenSaturationRecord::class, SleepSessionRecord::class,
     ).map { HealthPermission.getWritePermission(it) }.toSet()
+
+    /** Added after the first version. Export carries on without them if they're not allowed. */
+    private val optional = setOf(RespiratoryRateRecord::class, BloodPressureRecord::class)
+        .map { HealthPermission.getWritePermission(it) }.toSet()
+
+    val permissions = required + optional
 
     fun isAvailable(context: Context) =
         HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
-    suspend fun hasPermissions(context: Context) = isAvailable(context) &&
-        HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions().containsAll(permissions)
+    private suspend fun granted(context: Context) = if (!isAvailable(context)) emptySet() else
+        HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
+
+    suspend fun hasPermissions(context: Context) = granted(context).containsAll(required)
+    suspend fun hasAllPermissions(context: Context) = granted(context).containsAll(permissions)
+
+    internal fun allowed(records: List<Record>, granted: Set<String>) =
+        records.filter { HealthPermission.getWritePermission(it::class) in granted }
 
     /** Writes everything from [since] onwards. Fixed record ids mean a repeat replaces, never duplicates. */
     suspend fun export(context: Context, store: Store, since: Long): Int {
         val client = HealthConnectClient.getOrCreate(context)
-        val records = build(store, since, System.currentTimeMillis(), ZoneId.systemDefault())
+        val records = allowed(build(store, since, System.currentTimeMillis(), ZoneId.systemDefault()), granted(context))
         // A night's start can move when the ring adds to it, which would change its id. This only
         // removes sleep that this app wrote.
         records.filterIsInstance<SleepSessionRecord>().minOfOrNull { it.startTime }?.let {
@@ -58,11 +71,21 @@ object HealthConnect {
         val spo2 = store.vitals(since, until).mapNotNull { v ->
             v.spo2?.let { OxygenSaturationRecord(at(v.time), offset(v.time), Percentage(it.toDouble()), id("spo2-${v.time}")) }
         }
+        val breaths = store.vitals(since, until).mapNotNull { v ->
+            v.breathsPerMinute?.let { RespiratoryRateRecord(at(v.time), offset(v.time), it.toDouble(), id("breaths-${v.time}")) }
+        }
+        val pressure = store.vitals(since, until).filter { it.systolic != null && it.diastolic != null }.map { v ->
+            BloodPressureRecord(
+                time = at(v.time), zoneOffset = offset(v.time), metadata = id("pressure-${v.time}"),
+                systolic = Pressure.millimetersOfMercury(v.systolic!!.toDouble()),
+                diastolic = Pressure.millimetersOfMercury(v.diastolic!!.toDouble()),
+            )
+        }
         val sleep = store.sleep(since, until).map { s ->
             SleepSessionRecord(at(s.start), offset(s.start), at(s.end), offset(s.end), id("sleep-${s.start}"),
                 stages = s.stages.map { SleepSessionRecord.Stage(at(it.start), at(it.end), it.stage.toHealthConnect()) })
         }
-        return listOf(steps, heart, spo2, sleep).flatten()
+        return listOf(steps, heart, spo2, breaths, pressure, sleep).flatten()
     }
 
     private fun Stage.toHealthConnect() = when (this) {

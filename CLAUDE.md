@@ -2,7 +2,7 @@
 
 ## Project
 Ring Connect: a standalone Android app that syncs the Brookstone Smart Ring Health Tracker (stock app "Health Ring", package `com.yucheng.healthring`).
-Goal: sync stored steps, heart rate, SpO2, HRV and sleep to the phone locally (no cloud, no account, no subscription), show them, and export to Health Connect and CSV. Similar in function to Ringlo, but an original app: do not copy Ringlo's name, design or code.
+Goal: sync stored steps, heart rate, SpO2, breathing rate, estimated blood pressure, HRV and sleep to the phone locally (no cloud, no account, no subscription), show them, and export to Health Connect and CSV. Similar in function to Ringlo, but an original app: do not copy Ringlo's name, design or code.
 
 The earlier plan to add the ring to Gadgetbridge is no longer being followed. `docs/PLAN.md`, `docs/driver-anatomy.md` and `docs/build-notes.md` are kept for reference only.
 
@@ -12,6 +12,8 @@ The earlier plan to add the ring to Gadgetbridge is no longer being followed. `d
 - Steps, heart rate and SpO2 synced from the real ring, and Health Connect accepted the export. Not yet compared with the stock app.
 - Sleep is untested on the real ring (it had none stored). HRV values look doubtful.
 - Version 0.2.0 adds hourly background sync and a ring clock check. Tested against a simulated ring only.
+- Version 0.3.0 adds breathing rate and the ring's blood pressure estimate, in the app and Health Connect.
+- Setting the ring's clock is not implemented: the command's format is unconfirmed. See `docs/protocol.md`.
 - `docs/protocol.md` lists every protocol fact, its source and its status.
 
 ## Rules

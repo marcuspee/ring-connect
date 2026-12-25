@@ -8,17 +8,22 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.ringconnect.app.protocol.*
 
 /** Local storage. Every table is keyed by time, so syncing the same data twice adds nothing. */
-class Store(context: Context, name: String? = "ring.db") : SQLiteOpenHelper(context, name, null, 1) {
+class Store(context: Context, name: String? = "ring.db") : SQLiteOpenHelper(context, name, null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE steps(start INTEGER PRIMARY KEY, finish INTEGER, steps INTEGER, meters INTEGER, kcal INTEGER)")
         db.execSQL("CREATE TABLE heart(time INTEGER PRIMARY KEY, bpm INTEGER)")
-        db.execSQL("CREATE TABLE vitals(time INTEGER PRIMARY KEY, spo2 INTEGER, hrv INTEGER, breaths INTEGER)")
+        db.execSQL("CREATE TABLE vitals(time INTEGER PRIMARY KEY, spo2 INTEGER, hrv INTEGER, breaths INTEGER, systolic INTEGER, diastolic INTEGER)")
         db.execSQL("CREATE TABLE sleep(start INTEGER PRIMARY KEY, finish INTEGER)")
         db.execSQL("CREATE TABLE stage(start INTEGER PRIMARY KEY, finish INTEGER, kind TEXT)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if (old < 2) {
+            db.execSQL("ALTER TABLE vitals ADD COLUMN systolic INTEGER")
+            db.execSQL("ALTER TABLE vitals ADD COLUMN diastolic INTEGER")
+        }
+    }
 
     fun saveSteps(r: List<StepRecord>) = tx { db ->
         r.forEach { db.put("steps", "start" to it.start, "finish" to it.end, "steps" to it.steps, "meters" to it.meters, "kcal" to it.kcal) }
@@ -27,7 +32,8 @@ class Store(context: Context, name: String? = "ring.db") : SQLiteOpenHelper(cont
     fun saveHeart(r: List<HeartRecord>) = tx { db -> r.forEach { db.put("heart", "time" to it.time, "bpm" to it.bpm) } }
 
     fun saveVitals(r: List<VitalsRecord>) = tx { db ->
-        r.forEach { db.put("vitals", "time" to it.time, "spo2" to it.spo2, "hrv" to it.hrvMs, "breaths" to it.breathsPerMinute) }
+        r.forEach { db.put("vitals", "time" to it.time, "spo2" to it.spo2, "hrv" to it.hrvMs, "breaths" to it.breathsPerMinute,
+            "systolic" to it.systolic, "diastolic" to it.diastolic) }
     }
 
     /** A night can be sent again with more stages, so it replaces whatever it overlaps. */
@@ -50,7 +56,7 @@ class Store(context: Context, name: String? = "ring.db") : SQLiteOpenHelper(cont
     }
 
     fun vitals(from: Long, to: Long) = rows("SELECT * FROM vitals WHERE time>=? AND time<? ORDER BY time", from, to) {
-        VitalsRecord(it.getLong(0), it.intOrNull(1), it.intOrNull(2), it.intOrNull(3))
+        VitalsRecord(it.getLong(0), it.intOrNull(1), it.intOrNull(2), it.intOrNull(3), it.intOrNull(4), it.intOrNull(5))
     }
 
     /** Sleep is found by when it ended, so a night belongs to the morning you woke up. */

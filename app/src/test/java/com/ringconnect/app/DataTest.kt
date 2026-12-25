@@ -25,7 +25,7 @@ class DataTest {
     private fun fill() {
         store.saveSteps(listOf(StepRecord(t(8), t(8, 30), 500, 400, 20), StepRecord(t(23, 30), t(24 - 1, 59), 10, 8, 1), StepRecord(t(9), t(9, 30), 0, 0, 0)))
         store.saveHeart((0 until 24).map { HeartRecord(t(it), 60 + it) })
-        store.saveVitals(listOf(VitalsRecord(t(2), 97, 40, null), VitalsRecord(t(3), null, 50, 14)))
+        store.saveVitals(listOf(VitalsRecord(t(2), 97, 40, null), VitalsRecord(t(3), null, 50, 14, 118, 77)))
         store.saveSleep(listOf(night))
     }
 
@@ -55,6 +55,11 @@ class DataTest {
         assertEquals(510L, r.filterIsInstance<StepsRecord>().sumOf { it.count })
         assertEquals(24, r.filterIsInstance<HeartRateRecord>().sumOf { it.samples.size })
         assertEquals(1, r.filterIsInstance<OxygenSaturationRecord>().size)
+        assertEquals(14.0, r.filterIsInstance<RespiratoryRateRecord>().single().rate, 0.0)
+        val bp = r.filterIsInstance<BloodPressureRecord>().single()
+        assertEquals(118.0, bp.systolic.inMillimetersOfMercury, 0.0); assertEquals(77.0, bp.diastolic.inMillimetersOfMercury, 0.0)
+        val withoutNew = HealthConnect.allowed(r, HealthConnect.permissions.filterNot { "RESPIRATORY" in it || "PRESSURE" in it }.toSet())
+        assertEquals(r.size - 2, withoutNew.size)
         val s = r.filterIsInstance<SleepSessionRecord>().single()
         assertEquals(3, s.stages.size); assertEquals(ZoneOffset.ofHours(-4), s.startZoneOffset)
         assertEquals(r.size, r.map { it.metadata.clientRecordId }.toSet().size)
@@ -66,6 +71,20 @@ class DataTest {
         assertEquals("type,start,end,value", lines[0])
         assertTrue(lines.all { it.count { c -> c == ',' } == 3 })
         assertTrue("steps,2026-07-02T12:00:00Z,2026-07-02T12:30:00Z,500" in lines)
+    }
+
+    @Test fun upgradeKeepsOldReadings() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.openOrCreateDatabase("old.db", 0, null).use {
+            it.execSQL("CREATE TABLE vitals(time INTEGER PRIMARY KEY, spo2 INTEGER, hrv INTEGER, breaths INTEGER)")
+            it.execSQL("INSERT INTO vitals VALUES(100, 97, 40, 15)")
+            it.version = 1
+        }
+        Store(context, "old.db").use { s ->
+            assertEquals(listOf(VitalsRecord(100, 97, 40, 15)), s.vitals(0, 1000))
+            s.saveVitals(listOf(VitalsRecord(100, 97, 40, 15, 118, 77)))
+            assertEquals(118 to 77, s.vitals(0, 1000).single().let { it.systolic to it.diastolic })
+        }
     }
 
     @Test fun clockCheckNoticesAWrongClock() {

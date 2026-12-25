@@ -69,7 +69,16 @@ class ProtocolTest {
         val v = Records.vitals(buf(20) {
             putInt(ring(eight)); putShort(1234); put(70); put(120); put(80); put(98); put(16); put(45)
         }, clock).records.single()
-        assertEquals(VitalsRecord(epoch(eight), 98, 45, 16), v)
+        assertEquals(VitalsRecord(epoch(eight), 98, 45, 16, 120, 80), v)
+    }
+
+    @Test fun implausibleBloodPressureIsLeftOut() {
+        for ((s, d) in listOf(0 to 0, 80 to 120, 120 to 0, 255 to 80)) {
+            val v = Records.vitals(buf(20) {
+                putInt(ring(eight)); putShort(0); put(70); put(s.toByte()); put(d.toByte()); put(98)
+            }, clock).records.single()
+            assertEquals(VitalsRecord(epoch(eight), 98, null, null), v)
+        }
     }
 
     private fun night(start: LocalDateTime, vararg stages: Pair<Int, Int>) = buf(20 + 8 * stages.size) {
