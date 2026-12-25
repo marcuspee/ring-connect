@@ -3,7 +3,7 @@ package com.ringconnect.app
 import androidx.health.connect.client.records.*
 import androidx.test.core.app.ApplicationProvider
 import com.ringconnect.app.data.*
-import com.ringconnect.app.health.HealthConnect
+import com.ringconnect.app.health.*
 import com.ringconnect.app.protocol.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -58,11 +58,60 @@ class DataTest {
         assertEquals(14.0, r.filterIsInstance<RespiratoryRateRecord>().single().rate, 0.0)
         val bp = r.filterIsInstance<BloodPressureRecord>().single()
         assertEquals(118.0, bp.systolic.inMillimetersOfMercury, 0.0); assertEquals(77.0, bp.diastolic.inMillimetersOfMercury, 0.0)
-        val withoutNew = HealthConnect.allowed(r, HealthConnect.permissions.filterNot { "RESPIRATORY" in it || "PRESSURE" in it }.toSet())
-        assertEquals(r.size - 2, withoutNew.size)
+        assertEquals(408.0, r.filterIsInstance<DistanceRecord>().sumOf { it.distance.inMeters }, 0.0)
+        assertEquals(listOf(40.0, 50.0), r.filterIsInstance<HeartRateVariabilityRmssdRecord>().map { it.heartRateVariabilityMillis })
+        val resting = r.filterIsInstance<RestingHeartRateRecord>().single()
+        assertEquals(store.day(day, zone).restingBpm!!.toLong(), resting.beatsPerMinute); assertEquals(t(0), resting.time.epochSecond)
+        assertEquals("every kind is sent", HealthPoint.entries.map { it.type }.toSet(), r.map { it::class }.toSet())
+        val fewer = HealthConnect.only(HealthPoint.entries.toSet() - HealthPoint.BREATHS - HealthPoint.PRESSURE, r)
+        assertEquals(r.size - 2, fewer.size)
         val s = r.filterIsInstance<SleepSessionRecord>().single()
         assertEquals(3, s.stages.size); assertEquals(ZoneOffset.ofHours(-4), s.startZoneOffset)
         assertEquals(r.size, r.map { it.metadata.clientRecordId }.toSet().size)
+    }
+
+    @Test fun valuesHealthConnectRefusesAreLeftOut() {
+        store.saveVitals(listOf(VitalsRecord(t(2), 97, 230, null, 210, 90)))
+        assertEquals(listOf(OxygenSaturationRecord::class), HealthConnect.build(store, 0, 1, zone).map { it::class })
+    }
+
+    /** An export that starts mid-day must not work out resting heart rate from part of that day. */
+    @Test fun restingHeartRateUsesWholeDays() {
+        fill()
+        val r = HealthConnect.build(store, t(20), 1, zone).filterIsInstance<RestingHeartRateRecord>().single()
+        assertEquals(60L, r.beatsPerMinute)
+    }
+
+    @Test fun everyHealthPointIsInTheManifest() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val asked = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions!!.toSet()
+        assertEquals(emptySet<String>(), HealthPoint.entries.map { it.permission }.toSet() - asked)
+    }
+
+    @Test fun logForGitHubHidesReadings() {
+        val log = DiagnosticLog()
+        fun got(uuid: String, f: Frame) = log.add("< $uuid ${f.encode().hex()}")
+        got("be940001", Frame(2, 0, byteArrayOf(1, 0, 32, 2, 0, 87)))
+        got("be940001", Frame(5, 6, byteArrayOf(1, 0, 6, 0)))
+        got("be940001", Frame(6, 1, byteArrayOf(0x48)))
+        got("be940003", Frame(5, 0x15, byteArrayOf(1, 2, 3, 4, 0, 0x48)))
+        log.add("< be940003 0502")
+        log.add("> 050606000000")
+        log.add("health connect failed: java.lang.IllegalArgumentException: value 0x48 too high")
+        val lines = log.textWithoutReadings().lines().map { it.substringAfter(' ') }
+        assertTrue(lines[0].startsWith("< be940001 0200")); assertTrue(lines[1].startsWith("< be940001 0506"))
+        assertEquals(listOf("< be940001 (7 bytes hidden)", "< be940003 (12 bytes hidden)", "< be940003 (2 bytes hidden)", "> 050606000000",
+            "health connect failed: java.lang.IllegalArgumentException"), lines.drop(2))
+        assertTrue("0x48" in log.text())
+    }
+
+    @Test fun backgroundSyncIsPutBackOnOnce() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.getSharedPreferences("ring", 0).edit().clear().putBoolean("autoSync", false).commit()
+        val repo = RingRepository(context)
+        assertTrue(repo.autoSync)
+        repo.autoSync = false
+        assertFalse(RingRepository(context).autoSync)
     }
 
     @Test fun csv() {

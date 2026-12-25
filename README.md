@@ -3,13 +3,13 @@
 An Android app that syncs steps, heart rate, blood oxygen, breathing rate, estimated blood pressure, HRV and sleep from a Brookstone Smart Ring
 (or another ring using the YCBT protocol) straight to your phone. No account, subscription or internet access.
 
-**Status:** steps, heart rate and blood oxygen have synced from a real Brookstone ring. Sleep hasn't been tested on one yet,
+**Status:** working on a real Brookstone ring. Sleep stages and HRV haven't been compared with the original app yet,
 and HRV values look doubtful. See [the protocol notes](docs/protocol.md) for what is confirmed and what isn't.
 
 - Day view, 7 and 30 day trends, live heart rate and blood oxygen
 - Hourly background sync, which starts after your first sync and can be turned off
 - Checks whether the ring's clock looks right, and can set it
-- Optional Health Connect export, and CSV export
+- Optional Health Connect export with a switch for each kind of data, and CSV export
 - Never sends delete, reset or firmware commands to the ring. The only setting it can change is the clock, when you ask it to
 
 ## Install
@@ -25,6 +25,11 @@ Close Ringlo, Gadgetbridge and the Health Ring app before connecting: a ring tal
 
 - Background sync runs about once an hour, but Android may delay it to save battery, and the ring has to be nearby.
 - Sets the ring's clock only when you tap Set ring clock. Do that after travel, a clock change or a flat battery.
+
+## Report a problem
+
+In the app, open Ring > Diagnostics, tap **Share log without readings**, and attach the file to a [new issue](https://github.com/marcuspee/ring-connect/issues).
+Issues are public. Don't attach the full log: it contains your health readings.
 
 This repository is public. Never commit diagnostic logs or Bluetooth captures: they contain health data.
 

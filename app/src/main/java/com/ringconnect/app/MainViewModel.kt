@@ -3,12 +3,14 @@ package com.ringconnect.app
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ringconnect.app.ble.*
 import com.ringconnect.app.data.*
 import com.ringconnect.app.health.HealthConnect
+import com.ringconnect.app.health.HealthPoint
 import com.ringconnect.app.protocol.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -38,8 +40,9 @@ data class UiState(
     val liveValue: Int? = null,
     val healthAvailable: Boolean = false,
     val healthEnabled: Boolean = false,
-    /** Health Connect is on, but breathing rate or blood pressure isn't allowed. */
-    val healthMore: Boolean = false,
+    /** Data switched off in this app, and data allowed in Health Connect. */
+    val healthOff: Set<HealthPoint> = emptySet(),
+    val healthAllowed: Set<HealthPoint> = emptySet(),
     val autoSync: Boolean = true,
     /** When the last background sync was tried, and why it failed if it did. */
     val autoTime: Long? = null,
@@ -75,6 +78,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         lastSync = repository.lastSync,
         newestReading = prefs.getLong("newestReading", 0).takeIf { it > 0 },
         autoSync = repository.autoSync,
+        healthOff = repository.healthOff,
         autoTime = prefs.getLong("autoTime", 0).takeIf { it > 0 },
         clockSet = prefs.getLong("clockSet", 0).takeIf { it > 0 },
         color = RingColor.entries.find { it.name == prefs.getString("color", null) } ?: RingColor.SILVER,
@@ -89,8 +93,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             store.day(date) to (s.trendDays - 1 downTo 0).map { store.day(today.minusDays(it.toLong())) }
         }
         val health = repository.healthOn()
-        val more = health && !runCatching { HealthConnect.hasAllPermissions(context) }.getOrDefault(true)
-        _state.update { it.withPrefs().copy(date = date, today = today, day = day, trend = trend, healthEnabled = health, healthMore = more) }
+        val allowed = repository.healthAllowed()
+        _state.update { it.withPrefs().copy(date = date, today = today, day = day, trend = trend, healthEnabled = health, healthAllowed = allowed) }
     }
 
     fun showDate(date: LocalDate) { _state.update { it.copy(date = date) }; refresh() }
@@ -130,7 +134,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun forget() {
         val ignored = prefs.getStringSet("ignored", emptySet())
-        prefs.edit().clear().putStringSet("ignored", ignored).putString("color", _state.value.color.name).apply()
+        val off = repository.healthOff
+        prefs.edit().clear().putStringSet("ignored", ignored).putString("color", _state.value.color.name)
+            .putBoolean("autoSyncReset", true).apply()
+        repository.healthOff = off
         repository.updateSchedule()
         _state.update { it.withPrefs().copy(healthEnabled = false) }
     }
@@ -198,25 +205,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun healthPermissionResult() {
         viewModelScope.launch {
-            val ok = runCatching { HealthConnect.hasPermissions(context) }.getOrDefault(false)
+            val allowed = repository.healthAllowed()
+            val missing = HealthPoint.entries - repository.healthOff - allowed
+            val ok = allowed.isNotEmpty()
             // Starting from the beginning also adds past readings for anything newly allowed.
             prefs.edit().putBoolean("health", ok).remove("exported").apply()
             refresh().join()
-            if (!ok) say("Health Connect needs steps, heart rate, blood oxygen and sleep to be turned on.")
-            else say(if (repository.export()) "Health Connect is on. New data is added after each sync." else "Health Connect couldn't be updated.")
+            say(when {
+                !ok -> "Nothing is allowed yet. Tap Open Health Connect to allow it there."
+                !repository.export() -> "Health Connect couldn't be updated."
+                missing.isEmpty() -> "Health Connect is on. New data is added after each sync."
+                else -> "Not allowed yet: ${missing.joinToString { it.label.lowercase() }}. You can allow it in Health Connect."
+            })
         }
     }
 
     fun disableHealth() {
         prefs.edit().putBoolean("health", false).apply()
-        _state.update { it.copy(healthEnabled = false, healthMore = false) }
+        _state.update { it.copy(healthEnabled = false) }
+    }
+
+    fun chosenHealth() = HealthPoint.entries.toSet() - repository.healthOff
+
+    /** Data the user wants to send but hasn't allowed in Health Connect. */
+    fun healthMissing() = chosenHealth() - _state.value.healthAllowed
+
+    /** Returns true if Health Connect still has to be asked. Turning a point on also sends its past readings. */
+    fun setHealthPoint(point: HealthPoint, on: Boolean): Boolean {
+        repository.healthOff = if (on) repository.healthOff - point else repository.healthOff + point
+        val s = _state.updateAndGet { it.copy(healthOff = repository.healthOff) }
+        if (!on || !s.healthEnabled) return false
+        if (point !in s.healthAllowed) return true
+        viewModelScope.launch {
+            prefs.edit().remove("exported").apply()
+            if (!repository.export()) say("Health Connect couldn't be updated.")
+        }
+        return false
     }
 
     fun shareCsv(from: Context) = share(from, "ring-data.csv", "text/csv") { store.toCsv() }
 
-    fun shareLog(from: Context) = share(from, "ring-diagnostics.txt", "text/plain") {
-        log.text().ifEmpty { "Nothing recorded yet. Sync or add a ring first, then share this again." }
-    }
+    fun shareLog(from: Context, readings: Boolean) =
+        share(from, if (readings) "ring-diagnostics-full.txt" else "ring-diagnostics.txt", "text/plain") {
+            val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            "Ring Connect $version, Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}\n" +
+                (if (readings) log.text() else log.textWithoutReadings())
+                    .ifEmpty { "Nothing recorded yet. Sync or add a ring first, then share this again." }
+        }
 
     private fun share(from: Context, name: String, type: String, content: () -> String) = viewModelScope.launch {
         val file = withContext(Dispatchers.IO) {

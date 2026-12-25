@@ -20,7 +20,7 @@ Sources:
 | Step record (14): start, end, steps, metres, kcal | Recall | CONFIRMED for times and steps, which add up to the running total in the combined record. Metres and kcal are plausible |
 | Heart record (6): time, a zero byte, bpm | Recall | CONFIRMED: matches the combined record |
 | Combined record (20): time, running steps, heart rate, systolic, diastolic, SpO2, breathing rate | Recall | CONFIRMED for steps and heart rate. HYPOTHESIS for the rest, which are plausible |
-| Combined record byte 11 is HRV, byte 12 is CVRR | Recall | HYPOTHESIS: byte 11 varies more than HRV should |
+| Combined record byte 11 is HRV, byte 12 is CVRR | Recall | HYPOTHESIS: byte 11 varies more than HRV should. How the ring calculates it is unknown; Health Connect only has an RMSSD type, so it is exported as that |
 | Combined record bytes 13 and 14 are temperature. This ring always sends `00 0F`, which appears to mean no reading | SDK field list, Recall | HYPOTHESIS |
 | Combined record byte 17 is blood sugar times 10 | SDK field list, Recall | HYPOTHESIS |
 | Device info: request payload `47 43`; firmware in bytes 2 and 3, battery in byte 5 of the reply | Recall | Request CONFIRMED. Positions plausible |

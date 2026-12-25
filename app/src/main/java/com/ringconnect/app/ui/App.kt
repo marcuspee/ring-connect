@@ -1,14 +1,20 @@
 package com.ringconnect.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ringconnect.app.R
@@ -16,6 +22,7 @@ import com.ringconnect.app.RingColor
 import com.ringconnect.app.UiState
 import com.ringconnect.app.ble.FoundRing
 import com.ringconnect.app.data.*
+import com.ringconnect.app.health.HealthPoint
 import com.ringconnect.app.protocol.*
 import java.time.*
 
@@ -23,22 +30,31 @@ class Actions(
     val scan: () -> Unit = {}, val pair: (FoundRing) -> Unit = {}, val sync: () -> Unit = {},
     val measure: (Int) -> Unit = {}, val stop: () -> Unit = {}, val showDate: (LocalDate) -> Unit = {},
     val showTrend: (Int) -> Unit = {}, val forget: () -> Unit = {}, val deleteData: () -> Unit = {},
-    val setHealth: (Boolean) -> Unit = {}, val shareCsv: () -> Unit = {}, val shareLog: () -> Unit = {},
+    val setHealth: (Boolean) -> Unit = {}, val shareCsv: () -> Unit = {}, val shareLog: (Boolean) -> Unit = {},
     val dismissMessage: () -> Unit = {}, val setAutoSync: (Boolean) -> Unit = {},
     val setClock: () -> Unit = {}, val setColor: (RingColor) -> Unit = {},
+    val setHealthPoint: (HealthPoint, Boolean) -> Unit = { _, _ -> }, val askHealthMissing: () -> Unit = {},
+    val openHealth: () -> Unit = {}, val openIssues: () -> Unit = {},
 )
 
 enum class Tab(val title: String, val icon: Int, val size: Int = 24) {
     DAY("Day", R.drawable.ic_day), TRENDS("Trends", R.drawable.ic_trends), RING("Ring", R.drawable.ic_ring_tab, 30)
 }
 
+const val ISSUES_URL = "https://github.com/marcuspee/ring-connect/issues"
+
 private val light = lightColorScheme(
-    primary = Color(0xFF1B64BE), background = Color(0xFFF9F9F9), surface = Color(0xFFF9F9F9), surfaceContainer = Color.White,
-    onSurface = Color(0xFF191919), onSurfaceVariant = Color(0xFF666666), secondaryContainer = Color(0xFFCCE3FD),
+    primary = Color(0xFF1B64BE), background = Color(0xFFE8ECF2), surface = Color(0xFFE8ECF2), surfaceContainer = Color.White,
+    onSurface = Color(0xFF191919), onSurfaceVariant = Color(0xFF5A5F66), secondaryContainer = Color(0xFFCCE3FD),
+    outlineVariant = Color(0xFFD5DAE2),
 )
+
+/** Near black with a deep purple tint, and cyan for anything you can tap. */
 private val dark = darkColorScheme(
-    primary = Color(0xFF84B9F3), onPrimary = Color(0xFF0B0B0B), background = Color(0xFF0B0B0B), surface = Color(0xFF0B0B0B), surfaceContainer = Color(0xFF191919),
-    onSurface = Color(0xFFEFEFEF), onSurfaceVariant = Color(0xFF9C9C9C), secondaryContainer = Color(0xFF0E3D7E),
+    primary = Color(0xFF6CCFDD), onPrimary = Color(0xFF05191D), background = Color(0xFF0A0812), surface = Color(0xFF0A0812), surfaceContainer = Color(0xFF191526),
+    surfaceContainerHigh = Color(0xFF221D33), surfaceContainerHighest = Color(0xFF2B2540),
+    onSurface = Color(0xFFEEECF4), onSurfaceVariant = Color(0xFFA29DB3), secondaryContainer = Color(0xFF12454F), onSecondaryContainer = Color(0xFFC9F1F7),
+    outline = Color(0xFF6F6985), outlineVariant = Color(0xFF332D47),
 )
 
 @Composable
@@ -52,12 +68,22 @@ fun App(state: UiState, actions: Actions, initial: Tab = if (state.ring == null)
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                NavigationBar {
+                // Its own tint and rounded top, so it doesn't look like another tile.
+                val night = isSystemInDarkTheme()
+                NavigationBar(
+                    Modifier.clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+                    containerColor = if (night) Color(0xFF0D272E) else Color(0xFFCBD9EC),
+                ) {
                     Tab.entries.forEach { t ->
                         NavigationBarItem(tab == t, { tab = t }, icon = {
                             // One height for every tab, so the labels line up.
                             Box(Modifier.height(30.dp), Alignment.Center) { Icon(painterResource(t.icon), null, Modifier.size(t.size.dp)) }
-                        }, label = { Text(t.title) })
+                        }, label = { Text(t.title) }, colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = if (night) Color(0xFF1B5662) else Color.White,
+                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unselectedIconColor = if (night) Color(0xFFA5BCC2) else Color(0xFF46505E),
+                            unselectedTextColor = if (night) Color(0xFFA5BCC2) else Color(0xFF46505E),
+                        ))
                     }
                 }
             },
@@ -258,49 +284,7 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
             }
         }
     } else {
-        item("ring") {
-            var confirm by remember { mutableStateOf(false) }
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RingImage(state.color)
-                    Column(Modifier.padding(start = 12.dp)) {
-                        Text(state.ring.name, style = MaterialTheme.typography.titleMedium)
-                        Note(listOfNotNull(state.battery?.let { "Battery $it%" }, state.firmware?.let { "Firmware $it" }).joinToString("  ·  ").ifEmpty { "Sync to read the battery level" })
-                    }
-                }
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(actions.sync, enabled = state.busy == null) { Text("Sync") }
-                    TextButton({ confirm = true }, enabled = state.busy == null) { Text("Remove ring") }
-                }
-                Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    Note("Ring color")
-                    RingColor.entries.forEach { c -> FilterChip(state.color == c, { actions.setColor(c) }, label = { Text(c.label) }) }
-                }
-            }
-            if (confirm) Confirm("Remove this ring?", "Data already on this phone is kept.", "Remove", { confirm = false }, actions.forget)
-        }
-        item("auto") {
-            Panel("Background sync") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Note("Syncs about once an hour while the ring is nearby. Android may delay it to save battery.")
-                        if (state.autoSync) Note(when {
-                            state.lastSync == null -> "Starts after your first sync."
-                            state.autoTime == null -> "Hasn't run yet."
-                            state.autoError == null -> "Last ran ${whenText(state.autoTime)}."
-                            else -> "Last tried ${whenText(state.autoTime)}. ${state.autoError}"
-                        })
-                    }
-                    Switch(state.autoSync, actions.setAutoSync)
-                }
-            }
-        }
-        item("clock") {
-            Panel("Ring clock") {
-                Note(clockNote(state))
-                OutlinedButton(actions.setClock, Modifier.padding(top = 12.dp), enabled = state.busy == null) { Text("Set ring clock") }
-            }
-        }
+        item("ring") { RingPanel(state, actions) }
         item("measure") {
             Panel("Measure now") {
                 if (state.liveLabel != null) {
@@ -315,22 +299,7 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
             }
         }
     }
-    item("health") {
-        Panel("Health Connect") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Note(if (state.healthAvailable) "Add steps, heart rate, blood oxygen, breathing rate, blood pressure and sleep after each sync."
-                    else "Health Connect isn't available on this phone.")
-                }
-                Switch(state.healthEnabled, actions.setHealth, enabled = state.healthAvailable)
-            }
-            if (state.healthMore) {
-                Spacer(Modifier.height(8.dp))
-                Note("Breathing rate or blood pressure isn't allowed yet.")
-                TextButton({ actions.setHealth(true) }) { Text("Choose what to allow") }
-            }
-        }
-    }
+    item("health") { HealthPanel(state, actions) }
     item("data") {
         var confirm by remember { mutableStateOf(false) }
         Panel("Your data") {
@@ -342,8 +311,126 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
     }
     item("log") {
         Panel("Diagnostics") {
-            Note("If something looks wrong, share the log of the last connection. It includes health readings.")
-            TextButton(actions.shareLog) { Text("Share diagnostic log") }
+            Note("Something not working? Report it on this app's GitHub page and attach a log.")
+            Heading("What's collected")
+            Note("The Bluetooth messages between this phone and your ring, including the readings the ring sends. Also its battery level and firmware, how many records were saved, any errors, and your phone model and Android version.")
+            Note("The log is kept only while the app is running, and nothing is sent unless you share it.")
+            Heading("Where to send it")
+            Note("${ISSUES_URL.removePrefix("https://")}\nAnyone can read what's posted there, so use the log without readings.")
+            TextButton({ actions.shareLog(false) }) { Text("Share log without readings") }
+            TextButton(actions.openIssues) { Text("Open GitHub") }
+            TextButton({ actions.shareLog(true) }) { Text("Share full log (private)") }
+        }
+    }
+}
+
+@Composable
+private fun Heading(text: String) = Text(text, Modifier.padding(top = 12.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall)
+
+@Composable
+private fun Expand(open: Boolean) =
+    Icon(painterResource(R.drawable.ic_expand), null, Modifier.rotate(if (open) 180f else 0f), tint = MaterialTheme.colorScheme.primary)
+
+@Composable
+private fun Divided() = HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
+/** A row that switches as a whole, so it's easy to hit. */
+@Composable
+private fun SwitchRow(on: Boolean, set: (Boolean) -> Unit, enabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = set).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f).padding(end = 12.dp), content = content)
+    Switch(on, null, enabled = enabled)
+}
+
+@Composable
+private fun RingPanel(state: UiState, actions: Actions) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    Panel {
+        Column(Modifier.clickable(onClickLabel = if (open) "Hide ring settings" else "Show ring settings") { open = !open }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RingImage(state.color)
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(state.ring!!.name, style = MaterialTheme.typography.titleMedium)
+                    Note(listOfNotNull(state.battery?.let { "Battery $it%" }, state.firmware?.let { "Firmware $it" }).joinToString("  ·  ").ifEmpty { "Sync to read the battery level" })
+                }
+            }
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(actions.sync, enabled = state.busy == null) { Text("Sync") }
+                Spacer(Modifier.weight(1f))
+                Text("Ring settings", Modifier.padding(end = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                Expand(open)
+            }
+        }
+        AnimatedVisibility(open) {
+            Column {
+                Divided()
+                Text("Ring color", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RingColor.entries.forEach { c -> FilterChip(state.color == c, { actions.setColor(c) }, label = { Text(c.label) }) }
+                }
+                Divided()
+                Text("Ring clock", style = MaterialTheme.typography.titleSmall)
+                Note("Your readings are saved with the ring's own time. Set the clock if it drifts, after the battery runs flat, or after travel or a daylight saving change.")
+                Spacer(Modifier.height(8.dp))
+                Note(clockNote(state))
+                OutlinedButton(actions.setClock, Modifier.padding(top = 8.dp), enabled = state.busy == null) { Text("Set ring clock") }
+                Divided()
+                SwitchRow(state.autoSync, actions.setAutoSync) {
+                    Text("Background sync", style = MaterialTheme.typography.titleSmall)
+                    Note("Syncs about once an hour while the ring is nearby. Android may delay it to save battery.")
+                    if (state.autoSync) Note(when {
+                        state.lastSync == null -> "Starts after your first sync."
+                        state.autoTime == null -> "Hasn't run yet."
+                        state.autoError == null -> "Last ran ${whenText(state.autoTime)}."
+                        else -> "Last tried ${whenText(state.autoTime)}. ${state.autoError}"
+                    })
+                }
+                Divided()
+                TextButton({ confirm = true }, enabled = state.busy == null) { Text("Remove ring") }
+            }
+        }
+    }
+    if (confirm) Confirm("Remove this ring?", "Data already on this phone is kept.", "Remove", { confirm = false }, actions.forget)
+}
+
+@Composable
+private fun HealthPanel(state: UiState, actions: Actions) = Panel("Health Connect") {
+    if (!state.healthAvailable) {
+        Note("Health Connect isn't available on this phone.")
+        return@Panel
+    }
+    var open by rememberSaveable { mutableStateOf(false) }
+    val chosen = HealthPoint.entries - state.healthOff
+    val sent = if (state.healthEnabled) chosen.filter { it in state.healthAllowed } else emptyList()
+    SwitchRow(state.healthEnabled, actions.setHealth) { Note("Adds your ring's data to Health Connect after each sync.") }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide data" else "Show data") { open = !open }.padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Review data sent", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            Note(if (state.healthEnabled) "Sending ${sent.size} of ${HealthPoint.entries.size}" else "Nothing is being sent")
+        }
+        Expand(open)
+    }
+    if (state.healthEnabled && sent.size < chosen.size) {
+        Note("Not allowed in Health Connect yet: ${(chosen - sent.toSet()).joinToString { it.label.lowercase() }}.")
+        TextButton(actions.askHealthMissing) { Text("Allow the rest") }
+    }
+    AnimatedVisibility(open) {
+        Column {
+            HealthPoint.entries.forEach { p ->
+                // While Health Connect is off, the switches show what will be sent once it's on.
+                val on = if (state.healthEnabled) p in sent else p in chosen
+                SwitchRow(on, { actions.setHealthPoint(p, it) }) {
+                    Text(p.label)
+                    p.note?.let { Note(it) }
+                }
+            }
+            Note("Turning something off stops new data. What's already in Health Connect stays until you delete it there.")
+            TextButton(actions.openHealth) { Text("Open Health Connect") }
         }
     }
 }

@@ -13,8 +13,7 @@ data class DaySummary(
     val vitals: List<VitalsRecord>,
     val sleep: List<SleepRecord>,
 ) {
-    /** Average of the lowest tenth of the day's readings, once there are enough of them. */
-    val restingBpm: Int? = heart.map { it.bpm }.sorted().takeIf { it.size >= 10 }?.let { it.take(it.size / 10).average().toInt() }
+    val restingBpm: Int? = restingBpm(heart)
     val spo2Average: Int? = vitals.mapNotNull { it.spo2 }.average().takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
     val hrvAverage: Int? = vitals.mapNotNull { it.hrvMs }.average().takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
     val breathsAverage: Int? = vitals.mapNotNull { it.breathsPerMinute }.average().takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
@@ -27,6 +26,10 @@ data class DaySummary(
 
     val isEmpty get() = steps == null && heart.isEmpty() && vitals.isEmpty() && sleep.isEmpty()
 }
+
+/** Average of the lowest tenth of a day's readings, once there are enough of them. */
+fun restingBpm(heart: List<HeartRecord>): Int? =
+    heart.map { it.bpm }.sorted().takeIf { it.size >= 10 }?.let { it.take(it.size / 10).average().toInt() }
 
 fun Store.day(date: LocalDate, zone: ZoneId = ZoneId.systemDefault()): DaySummary {
     val from = date.atStartOfDay(zone).toEpochSecond()

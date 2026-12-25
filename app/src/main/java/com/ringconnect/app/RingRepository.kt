@@ -5,6 +5,7 @@ import android.content.Context
 import com.ringconnect.app.ble.*
 import com.ringconnect.app.data.*
 import com.ringconnect.app.health.HealthConnect
+import com.ringconnect.app.health.HealthPoint
 import com.ringconnect.app.protocol.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -29,6 +30,11 @@ class RingRepository(private val context: Context) {
     /** Changes whenever a background sync finishes. */
     val changes = _changes.asStateFlow()
 
+    init {
+        // The clock test in 0.4.0 could switch background sync off and leave it off. Put it back to its default once.
+        if (!prefs.contains("autoSyncReset")) prefs.edit().remove("autoSync").putBoolean("autoSyncReset", true).apply()
+    }
+
     val ring get() = prefs.getString("address", null)?.let { PairedRing(it, prefs.getString("name", null) ?: "Ring") }
     val lastSync get() = prefs.getLong("lastSync", 0).takeIf { it > 0 }
 
@@ -39,8 +45,14 @@ class RingRepository(private val context: Context) {
     /** Background sync only starts once the user has synced this ring by hand. */
     fun updateSchedule() = SyncJob.schedule(context, autoSync && ring != null && lastSync != null)
 
-    suspend fun healthOn() = prefs.getBoolean("health", false) &&
-        runCatching { HealthConnect.hasPermissions(context) }.getOrDefault(false)
+    /** Data the user has switched off for Health Connect. Everything is on by default. */
+    var healthOff: Set<HealthPoint>
+        get() = prefs.getStringSet("healthOff", emptySet())!!.let { off -> HealthPoint.entries.filter { it.name in off }.toSet() }
+        set(off) = prefs.edit().putStringSet("healthOff", off.map { it.name }.toSet()).apply()
+
+    suspend fun healthAllowed() = runCatching { HealthConnect.allowed(context) }.getOrDefault(emptySet())
+
+    suspend fun healthOn() = prefs.getBoolean("health", false) && healthAllowed().isNotEmpty()
 
     suspend fun <T> withRing(address: String, block: suspend (RingClient) -> T): T = lock.withLock {
         val client = RingClient(context, log)
@@ -152,7 +164,7 @@ class RingRepository(private val context: Context) {
             // Go back three days each time, because the ring can add to recent records.
             val since = (prefs.getLong("exported", 0) - 3 * RingClock.DAY).coerceAtLeast(0)
             val started = Instant.now().epochSecond
-            val count = HealthConnect.export(context, store, since)
+            val count = HealthConnect.export(context, store, since, HealthPoint.entries.toSet() - healthOff)
             log.add("health connect records=$count")
             prefs.edit().putLong("exported", started).apply()
             true
