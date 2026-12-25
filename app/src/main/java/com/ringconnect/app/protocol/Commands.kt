@@ -1,11 +1,14 @@
 package com.ringconnect.app.protocol
 
+import java.time.LocalDateTime
+
 /**
  * Every command this app can send. Command codes come from the manufacturer's published
- * constants (gitee.com/yucheng_3/android-sdk). Delete, reset, settings, clock and
- * firmware commands are deliberately not defined here.
+ * constants (gitee.com/yucheng_3/android-sdk). Delete, reset and firmware commands are
+ * deliberately not defined here. The only setting is the clock.
  */
 object Commands {
+    const val GROUP_SETTING = 0x01
     const val GROUP_GET = 0x02
     const val GROUP_APP = 0x03
     const val GROUP_HEALTH = 0x05
@@ -21,6 +24,12 @@ object Commands {
     fun deviceInfo() = Frame(GROUP_GET, 0x00, byteArrayOf(0x47, 0x43))
     fun history(kind: HistoryKind) = Frame(GROUP_HEALTH, kind.command, ByteArray(0))
     fun historyReceived() = Frame(GROUP_HEALTH, HISTORY_BLOCK_END, byteArrayOf(0))
+    /** Year, month, day, hour, minute, second, weekday (Monday is 0), in local time. Confirmed on the real ring. */
+    fun setClock(time: LocalDateTime) = Frame(GROUP_SETTING, 0x00, byteArrayOf(
+        time.year.toByte(), (time.year shr 8).toByte(), time.monthValue.toByte(), time.dayOfMonth.toByte(),
+        time.hour.toByte(), time.minute.toByte(), time.second.toByte(), (time.dayOfWeek.value - 1).toByte(),
+    ))
+
     fun measure(on: Boolean, type: Int) = Frame(GROUP_APP, 0x2F, byteArrayOf(if (on) 1 else 0, type.toByte()))
 }
 

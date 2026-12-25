@@ -69,7 +69,16 @@ class ProtocolTest {
         val v = Records.vitals(buf(20) {
             putInt(ring(eight)); putShort(1234); put(70); put(120); put(80); put(98); put(16); put(45)
         }, clock).records.single()
-        assertEquals(VitalsRecord(epoch(eight), 98, 45, 16), v)
+        assertEquals(VitalsRecord(epoch(eight), 98, 45, 16, 120, 80), v)
+    }
+
+    @Test fun implausibleBloodPressureIsLeftOut() {
+        for ((s, d) in listOf(0 to 0, 80 to 120, 120 to 0, 255 to 80)) {
+            val v = Records.vitals(buf(20) {
+                putInt(ring(eight)); putShort(0); put(70); put(s.toByte()); put(d.toByte()); put(98)
+            }, clock).records.single()
+            assertEquals(VitalsRecord(epoch(eight), 98, null, null), v)
+        }
     }
 
     private fun night(start: LocalDateTime, vararg stages: Pair<Int, Int>) = buf(20 + 8 * stages.size) {
@@ -120,12 +129,17 @@ class ProtocolTest {
         assertTrue(lost.accept(Frame(5, 0x80, buf(6) { putShort(2); putShort(12) })) is HistoryDownload.State.Incomplete)
     }
 
+    @Test fun clockUsesDateAndTimeFields() {
+        val t = LocalDateTime.of(2026, 12, 25, 18, 41, 51) // A Friday
+        assertArrayEquals(byteArrayOf(0xEA.toByte(), 7, 12, 25, 18, 41, 51, 4), Commands.setClock(t).payload)
+    }
+
     /** Guards the promise that the app never sends anything destructive. */
     @Test fun onlyKnownSafeCommandsExist() {
         val sent = HistoryKind.entries.map { Commands.history(it) } + Commands.deviceInfo() + Commands.historyReceived() +
-            Commands.measure(true, 0)
+            Commands.measure(true, 0) + Commands.setClock(eight)
         val codes = sent.map { (it.group shl 8) or it.command }.toSet()
-        assertEquals(setOf(0x0502, 0x0504, 0x0506, 0x0509, 0x0200, 0x0580, 0x032F), codes)
+        assertEquals(setOf(0x0502, 0x0504, 0x0506, 0x0509, 0x0200, 0x0580, 0x032F, 0x0100), codes)
         assertTrue(codes.none { it in 0x0540..0x0552 }) // delete range
     }
 }

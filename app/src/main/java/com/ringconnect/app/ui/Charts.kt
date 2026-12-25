@@ -26,7 +26,7 @@ class ChartColors(val mark: Color, val grid: Color, val axis: Color, val ink: Co
 
 @Composable
 fun chartColors() = if (isSystemInDarkTheme())
-    ChartColors(Color(0xFF338CED), Color(0xFF303030), Color(0xFF474747), Color(0xFF9C9C9C), Color(0xFF191919))
+    ChartColors(Color(0xFF1F9CB4), Color(0xFF2F2942), Color(0xFF4A4363), Color(0xFFA29DB3), Color(0xFF191526))
 else ChartColors(Color(0xFF257DE0), Color(0xFFE7E7E7), Color(0xFFC2C2C2), Color(0xFF666666), Color.White)
 
 private val AXIS_WIDTH = 40.dp

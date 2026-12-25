@@ -12,6 +12,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
+import java.time.LocalDateTime
 import java.util.UUID
 
 class RingException(message: String) : Exception(message)
@@ -23,13 +25,13 @@ private val RING_COMMAND = UUID.fromString("be940001-7333-be46-b7ae-689e71722bd5
 private val NOTIFY_CONFIG = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
 @SuppressLint("MissingPermission") // The UI asks for permission before any of this is reachable.
-fun scanForDevices(context: Context): Flow<FoundRing> = callbackFlow {
+fun scanForDevices(context: Context, address: String? = null): Flow<FoundRing> = callbackFlow {
     val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
     val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
         ?: throw RingException("Bluetooth is off. Turn it on and try again.")
     val callback = object : ScanCallback() {
         override fun onScanResult(type: Int, result: ScanResult) {
-            val name = result.scanRecord?.deviceName ?: result.device.name ?: return
+            val name = result.scanRecord?.deviceName ?: result.device.name ?: address ?: return
             trySend(FoundRing(result.device.address, name, result.rssi))
         }
 
@@ -38,7 +40,8 @@ fun scanForDevices(context: Context): Flow<FoundRing> = callbackFlow {
         }
     }
     val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-    scanner.startScan(null, settings, callback)
+    val filters = address?.let { listOf(ScanFilter.Builder().setDeviceAddress(it).build()) }
+    scanner.startScan(filters, settings, callback)
     awaitClose { runCatching { scanner.stopScan(callback) } }
 }
 
@@ -111,7 +114,10 @@ class RingClient(private val context: Context, private val log: DiagnosticLog) {
             if (attempt == 2) {
                 throw RingException("Couldn't reach the ring. Keep it close, and close any other app connected to it.")
             }
-            delay(1_000)
+            // Android can forget how to reach a ring it hasn't seen lately. Hearing from it again fixes that.
+            withTimeoutOrNull(10_000) {
+                runCatching { scanForDevices(context, address).first() }.onFailure { delay(1_000) }
+            }
         }
         val g = gatt!!
         delay(300)
@@ -158,6 +164,17 @@ class RingClient(private val context: Context, private val log: DiagnosticLog) {
         }
     }
 
+    /** Returns the ring's answer, where 0 means accepted, or null if it didn't answer. */
+    suspend fun setClock(time: LocalDateTime): Int? {
+        send(Commands.setClock(time))
+        return withTimeoutOrNull(5_000) {
+            for (f in frames) {
+                if (f.group == Commands.GROUP_SETTING && f.command == 0) return@withTimeoutOrNull if (f.payload.isEmpty()) 0 else f.payload.u8(0)
+            }
+            null
+        }
+    }
+
     suspend fun history(kind: HistoryKind): HistoryDownload.State {
         while (frames.tryReceive().isSuccess) { } // Drop leftovers from the previous request.
         val download = HistoryDownload(kind)
@@ -173,12 +190,12 @@ class RingClient(private val context: Context, private val log: DiagnosticLog) {
     }
 
     /** Takes a live reading, calling [onValue] as values arrive. Always tells the ring to stop. */
-    suspend fun measure(type: Int, onValue: (Int) -> Unit) {
+    suspend fun measure(type: Int, millis: Long = 45_000, onValue: (Int) -> Unit) {
         val realtime = if (type == Commands.MEASURE_HEART) Commands.REALTIME_HEART else Commands.REALTIME_SPO2
         val valid = if (type == Commands.MEASURE_HEART) 25..240 else 60..100
         try {
             send(Commands.measure(true, type))
-            withTimeoutOrNull(45_000) {
+            withTimeoutOrNull(millis) {
                 for (f in frames) {
                     if (f.group == Commands.GROUP_REALTIME && f.command == realtime && f.payload.isNotEmpty()) {
                         f.payload.u8(0).takeIf { it in valid }?.let(onValue)

@@ -10,7 +10,11 @@ data class StepRecord(val start: Long, val end: Long, val steps: Int, val meters
 data class HeartRecord(val time: Long, val bpm: Int)
 
 /** Spot readings from the ring's combined record. Null means not measured. */
-data class VitalsRecord(val time: Long, val spo2: Int?, val hrvMs: Int?, val breathsPerMinute: Int?)
+data class VitalsRecord(
+    val time: Long, val spo2: Int?, val hrvMs: Int?, val breathsPerMinute: Int?,
+    /** The ring's own estimate, in mmHg. Either both are set or neither is. */
+    val systolic: Int? = null, val diastolic: Int? = null,
+)
 
 enum class Stage { DEEP, LIGHT, REM, AWAKE }
 data class SleepStage(val start: Long, val end: Long, val stage: Stage)
@@ -55,16 +59,27 @@ object Records {
     }
 
     /**
-     * Steps, heart rate and blood pressure in this record are ignored: the manufacturer's
-     * documentation says to take them from their own record types.
+     * When the ring says it stored its newest heart reading. Unlike [heart] this keeps times in the
+     * future, because they show that the ring's clock is ahead.
+     */
+    fun lastHeartTime(data: ByteArray, clock: RingClock): Long? =
+        if (data.size < HEART_SIZE) null else clock.toEpoch(data.u32((data.size / HEART_SIZE - 1) * HEART_SIZE))
+
+    /**
+     * Steps and heart rate in this record are ignored: the manufacturer's documentation says to
+     * take them from their own record types. It says the same of blood pressure, but reading that
+     * record type isn't on this project's list of allowed commands.
      */
     fun vitals(data: ByteArray, clock: RingClock) = fixed(data, VITALS_SIZE) { o ->
         val time = clock.toEpoch(data.u32(o))
         val spo2 = data.u8(o + 9).takeIf { it in 60..100 }
         val breaths = data.u8(o + 10).takeIf { it in 4..60 }
         val hrv = data.u8(o + 11).takeIf { it in 1..250 }
-        if (!clock.isPlausible(time) || (spo2 == null && breaths == null && hrv == null)) null
-        else VitalsRecord(time, spo2, hrv, breaths)
+        val systolic = data.u8(o + 7)
+        val diastolic = data.u8(o + 8)
+        val pressure = systolic in 60..250 && diastolic in 30..150 && systolic > diastolic
+        if (!clock.isPlausible(time) || (spo2 == null && breaths == null && hrv == null && !pressure)) null
+        else VitalsRecord(time, spo2, hrv, breaths, systolic.takeIf { pressure }, diastolic.takeIf { pressure })
     }
 
     /** Sleep records vary in length: a 20-byte header, then 8 bytes for each stage. */
