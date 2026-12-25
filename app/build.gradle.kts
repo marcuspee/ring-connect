@@ -1,7 +1,13 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// The release key is kept out of the repo. Without it, release builds come out unsigned.
+val signingFile = rootProject.file("signing/signing.properties")
+val signing = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use(::load) }
 
 android {
     namespace = "com.ringconnect.app"
@@ -15,6 +21,17 @@ android {
         targetSdk = 36
         versionCode = 6
         versionName = "0.6.0"
+    }
+    signingConfigs {
+        if (signingFile.exists()) create("release") {
+            storeFile = rootProject.file("signing/${signing.getProperty("storeFile")}")
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("storePassword")
+        }
+    }
+    buildTypes {
+        release { signingConfig = signingConfigs.findByName("release") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

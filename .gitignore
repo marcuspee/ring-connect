@@ -9,6 +9,12 @@ gatt_dump*
 bugreport*
 dump*.zip
 
+# The key that signs releases, and its password. Never commit.
+/signing/
+*.jks
+*.p12
+*.lineage
+
 # Build output
 .gradle/
 .kotlin/
