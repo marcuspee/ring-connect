@@ -11,9 +11,11 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.UUID
 
 class RingApp : Application() {
     val repository by lazy { RingRepository(this) }
@@ -34,6 +36,11 @@ class RingRepository(private val context: Context) {
         // The clock test in 0.4.0 could switch background sync off and leave it off. Put it back to its default once.
         if (!prefs.contains("autoSyncReset")) prefs.edit().remove("autoSync").putBoolean("autoSyncReset", true).apply()
     }
+
+    /** Longest a download may take, in case a faulty ring never stops sending. */
+    internal var syncLimit = 5 * 60_000L
+
+    private val shared = File(context.cacheDir, "shared")
 
     val ring get() = prefs.getString("address", null)?.let { PairedRing(it, prefs.getString("name", null) ?: "Ring") }
     val lastSync get() = prefs.getLong("lastSync", 0).takeIf { it > 0 }
@@ -60,7 +67,7 @@ class RingRepository(private val context: Context) {
             client.connect(address)
             block(client)
         } catch (e: RingException) {
-            log.add("failed: ${e.message}")
+            log.add("failed: ${e.logged}")
             throw e
         } finally {
             client.close()
@@ -69,6 +76,19 @@ class RingRepository(private val context: Context) {
 
     /** Downloads everything on the ring, saves it, and updates Health Connect if that's on. Returns a summary to show. */
     suspend fun sync(address: String, progress: (String) -> Unit = {}): String = withRing(address) { client ->
+        val (saved, problems) = withTimeoutOrNull(syncLimit) { download(client, address, progress) }
+            ?: throw RingException("The ring took too long to answer. Try again.")
+        val exported = if (healthOn()) { progress("Updating Health Connect"); export() } else null
+        when {
+            problems.isNotEmpty() -> "Synced, but ${problems.joinToString(", ")}. Nothing was removed from the ring."
+            saved == 0 -> "Synced. The ring had no records."
+            exported == false -> "Synced, but Health Connect couldn't be updated."
+            else -> "Synced $saved records."
+        }
+    }
+
+    /** Returns how many records were saved, and what went wrong. */
+    private suspend fun download(client: RingClient, address: String, progress: (String) -> Unit): Pair<Int, List<String>> {
         client.openSession()
         client.deviceInfo()?.let {
             prefs.edit().putInt("battery", it.batteryPercent ?: -1).putString("firmware", it.firmware).apply()
@@ -99,13 +119,7 @@ class RingRepository(private val context: Context) {
         if (ring?.address == address) {
             prefs.edit().putLong("lastSync", Instant.now().epochSecond).putLong("newestReading", newest ?: 0).apply()
         }
-        val exported = if (healthOn()) { progress("Updating Health Connect"); export() } else null
-        when {
-            problems.isNotEmpty() -> "Synced, but ${problems.joinToString(", ")}. Nothing was removed from the ring."
-            saved == 0 -> "Synced. The ring had no records."
-            exported == false -> "Synced, but Health Connect couldn't be updated."
-            else -> "Synced $saved records."
-        }
+        return saved to problems
     }
 
     /** Sets the ring's clock to this phone's local time. */
@@ -141,6 +155,26 @@ class RingRepository(private val context: Context) {
             prefs.edit().putLong("autoTime", Instant.now().epochSecond).putString("autoError", error).apply()
         }
         _changes.update { it + 1 }
+    }
+
+    /** Writes a file to share, in a folder of its own so that access given to an earlier one doesn't cover it. */
+    fun fileToShare(name: String, text: String): File {
+        removeOldShares()
+        return shared.resolve(UUID.randomUUID().toString()).apply { mkdirs() }.resolve(name).apply { writeText(text) }
+    }
+
+    /** Yesterday's files have been read by now. Newer ones may still be open in another app. */
+    fun removeOldShares() {
+        val old = System.currentTimeMillis() - RingClock.DAY * 1000
+        shared.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }
+    }
+
+    /** Removes every reading this app holds, including exports and the log. The ring and Health Connect keep theirs. */
+    suspend fun deleteData() = withContext(Dispatchers.IO) {
+        store.clear()
+        shared.deleteRecursively()
+        log.clear()
+        prefs.edit().remove("newestReading").apply()
     }
 
     /** Version 0.4.0 had a clock test. The ring still holds its readings, stamped with the wrong time, so they have to be skipped every time. */

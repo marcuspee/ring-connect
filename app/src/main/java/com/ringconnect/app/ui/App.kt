@@ -309,7 +309,7 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
             TextButton(actions.shareCsv) { Text("Export as CSV") }
             TextButton({ confirm = true }) { Text("Delete data from this phone") }
         }
-        if (confirm) Confirm("Delete all data?", "This removes everything synced to this phone. It doesn't erase the ring.", "Delete", { confirm = false }, actions.deleteData)
+        if (confirm) Confirm("Delete all data?", "This removes every reading, export and log saved in this app. The ring isn't erased, so the next sync brings back what it still holds. Data in Health Connect stays there.", "Delete", { confirm = false }, actions.deleteData)
     }
     item("log") {
         Panel("Diagnostics") {

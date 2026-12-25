@@ -1,5 +1,6 @@
 package com.ringconnect.app.protocol
 
+import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
 
 /**
@@ -51,9 +52,10 @@ class HistoryDownload(private val kind: HistoryKind) {
         data object Empty : State
         data object Unsupported : State
         class Incomplete(val expected: Int, val received: Int) : State
+        data object TooLong : State
     }
 
-    private var data = ByteArray(0)
+    private val data = ByteArrayOutputStream()
     private var started = false
 
     /** True once the ring has sent its end-of-data message, which has to be answered. */
@@ -74,12 +76,20 @@ class HistoryDownload(private val kind: HistoryKind) {
                 if (!started) return State.Waiting
                 needsReply = true
                 // Packet count, byte count, checksum. The byte count tells us if anything was lost.
-                val expected = if (p.size >= 4) p.u16(2) else data.size
-                return if (expected == (data.size and 0xFFFF)) State.Done(data)
-                else State.Incomplete(expected, data.size)
+                val expected = if (p.size >= 4) p.u16(2) else data.size()
+                return if (expected == (data.size() and 0xFFFF)) State.Done(data.toByteArray())
+                else State.Incomplete(expected, data.size())
             }
-            else -> if (started) data += p
+            else -> if (started) {
+                if (data.size() + p.size > MAX_BYTES) return State.TooLong
+                data.write(p, 0, p.size)
+            }
         }
         return State.Waiting
+    }
+
+    companion object {
+        /** Far more than a ring holds, so a faulty one can't fill the phone's memory. */
+        const val MAX_BYTES = 1 shl 20
     }
 }

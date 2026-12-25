@@ -100,10 +100,57 @@ class DataTest {
         log.add("> 050606000000")
         log.add("health connect failed: java.lang.IllegalArgumentException: value 0x48 too high")
         val lines = log.textWithoutReadings().lines().map { it.substringAfter(' ') }
-        assertTrue(lines[0].startsWith("< be940001 0200")); assertTrue(lines[1].startsWith("< be940001 0506"))
+        assertTrue(lines[0].startsWith("< be940001 02000c00....2002..57")); assertTrue(lines[1].startsWith("< be940001 0506"))
         assertEquals(listOf("< be940001 (7 bytes hidden)", "< be940003 (12 bytes hidden)", "< be940003 (2 bytes hidden)", "> 050606000000",
             "health connect failed: java.lang.IllegalArgumentException"), lines.drop(2))
         assertTrue("0x48" in log.text())
+    }
+
+    @Test fun logForGitHubHidesLongReplies() {
+        val log = DiagnosticLog()
+        log.add("< be940001 " + Frame(2, 0, ByteArray(40) { 0x41 }).encode().hex())
+        assertTrue(log.textWithoutReadings().endsWith("< be940001 (46 bytes hidden)"))
+    }
+
+    @Test fun deletingLeavesNothingBehind() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val repo = RingRepository(context)
+        val now = System.currentTimeMillis() / 1000
+        repo.store.saveHeart(listOf(HeartRecord(now, 61)))
+        repo.prefs.edit().putLong("newestReading", now).commit()
+        repo.log.add("reading")
+        val first = repo.fileToShare("ring-data.csv", repo.store.toCsv())
+        val second = repo.fileToShare("ring-data.csv", "x")
+        assertNotEquals(first, second) // Access given to one export never covers the next.
+        assertTrue(first.exists())
+        kotlinx.coroutines.runBlocking { repo.deleteData() }
+        assertEquals(0, repo.store.heart(0, Long.MAX_VALUE).size)
+        assertEquals("", repo.log.text())
+        assertFalse(repo.prefs.contains("newestReading"))
+        assertFalse(java.io.File(context.cacheDir, "shared").exists())
+    }
+
+    @Test fun oldExportsAreRemoved() {
+        val repo = RingRepository(ApplicationProvider.getApplicationContext())
+        val old = repo.fileToShare("ring-data.csv", "old")
+        old.parentFile!!.setLastModified(System.currentTimeMillis() - 2 * 86_400_000L)
+        val new = repo.fileToShare("ring-data.csv", "new")
+        assertFalse(old.exists())
+        assertEquals("new", new.readText())
+    }
+
+    @Test fun nothingIsBackedUpOrMovedToAnotherPhone() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val excluded = mutableMapOf<String, MutableSet<String>>()
+        val xml = context.resources.getXml(R.xml.data_extraction_rules)
+        var section = ""
+        while (xml.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) if (xml.eventType == org.xmlpull.v1.XmlPullParser.START_TAG) when (xml.name) {
+            "cloud-backup", "device-transfer" -> { section = xml.name; excluded[section] = mutableSetOf() }
+            "exclude" -> { assertEquals(".", xml.getAttributeValue(null, "path")); excluded[section]!! += xml.getAttributeValue(null, "domain") }
+            "include" -> fail("nothing may be included")
+        }
+        val all = setOf("root", "file", "database", "sharedpref", "external", "device_root", "device_file", "device_database", "device_sharedpref")
+        assertEquals(mapOf("cloud-backup" to all, "device-transfer" to all), excluded)
     }
 
     @Test fun backgroundSyncIsPutBackOnOnce() {

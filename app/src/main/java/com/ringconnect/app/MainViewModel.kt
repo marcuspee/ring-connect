@@ -14,7 +14,6 @@ import com.ringconnect.app.health.HealthPoint
 import com.ringconnect.app.protocol.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import java.io.File
 import java.time.*
 
 enum class RingColor(val label: String) { SILVER("Silver"), BLACK("Black") }
@@ -68,6 +67,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         repository.updateSchedule()
+        viewModelScope.launch(Dispatchers.IO) { repository.removeOldShares() }
         viewModelScope.launch { repository.changes.collect { refresh() } }
     }
 
@@ -125,7 +125,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         scan?.cancel()
         withRing("Checking ${found.name}") { repository.withRing(found.address) { client ->
             if (!client.isSupported()) {
-                throw RingException("${found.name} doesn't use the YCBT protocol, so this app can't sync it. Share the diagnostic log to see what it uses.")
+                throw RingException("${found.name} doesn't use the YCBT protocol, so this app can't sync it. Share the diagnostic log to see what it uses.",
+                    logged = "this device doesn't use the YCBT protocol")
             }
             prefs.edit().putString("address", found.address).putString("name", found.name).apply()
             _state.update { it.copy(ring = PairedRing(found.address, found.name), found = emptyList(), message = "Ring added. You can sync now.") }
@@ -143,7 +144,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteData() = viewModelScope.launch {
-        withContext(Dispatchers.IO) { store.clear() }
+        repository.deleteData()
         refresh()
     }
 
@@ -254,9 +255,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     private fun share(from: Context, name: String, type: String, content: () -> String) = viewModelScope.launch {
-        val file = withContext(Dispatchers.IO) {
-            File(context.cacheDir, "shared").apply { mkdirs() }.resolve(name).apply { writeText(content()) }
-        }
+        val file = withContext(Dispatchers.IO) { repository.fileToShare(name, content()) }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

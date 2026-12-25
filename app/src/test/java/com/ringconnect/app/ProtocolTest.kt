@@ -142,4 +142,14 @@ class ProtocolTest {
         assertEquals(setOf(0x0502, 0x0504, 0x0506, 0x0509, 0x0200, 0x0580, 0x032F, 0x0100), codes)
         assertTrue(codes.none { it in 0x0540..0x0552 }) // delete range
     }
+
+    @Test fun endlessDownloadIsStopped() {
+        val d = HistoryDownload(HistoryKind.HEART)
+        d.accept(Frame(5, 6, byteArrayOf(1, 0)))
+        var state: HistoryDownload.State = HistoryDownload.State.Waiting
+        var frames = 0
+        while (state === HistoryDownload.State.Waiting && frames++ < 1000) state = d.accept(Frame(5, 0x15, ByteArray(4000)))
+        assertSame(HistoryDownload.State.TooLong, state)
+        assertTrue(frames * 4000 > HistoryDownload.MAX_BYTES && (frames - 1) * 4000 <= HistoryDownload.MAX_BYTES)
+    }
 }

@@ -36,7 +36,9 @@ The screenshots use made-up data.
 - CSV export
 
 **Privacy**
-- Everything stays on your phone. The app doesn't have permission to use the internet.
+- Everything stays on your phone unless you share it. The app doesn't have permission to use the internet.
+- The app's data is left out of Android's backups and phone-to-phone transfers, so it won't follow you to a new phone. Export a CSV or use Health Connect to keep it.
+- **Delete data from this phone** removes the readings, exports and log saved in the app. Data already in Health Connect stays there.
 - The app never sends delete, reset or firmware commands to the ring. The only setting it changes is the clock, and only when you ask it to.
 
 ### What to know about accuracy
@@ -116,6 +118,13 @@ To run the tests, which also draw every screen into `app/build/screens`:
 gradle :app:testDebugUnitTest
 ```
 
+Gradle checks every library it downloads against `gradle/verification-metadata.xml`. After changing a version, update the list and
+review what changed. Gradle can miss a few parent files, so finish with a normal build from another empty cache (`-g`) and add any it reports:
+
+```sh
+gradle -g /tmp/empty-gradle-cache --write-verification-metadata sha256 :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintRelease
+```
+
 `gradle :app:assembleRelease` makes an unsigned APK unless you add your own key in `signing/`, which is never committed.
 
 Your own build is signed with your own key, so Android won't install it over the released APK. Export your data as CSV, then uninstall
@@ -124,6 +133,7 @@ the released app first. Uninstalling deletes the data the app has saved on your 
 ## Limits
 
 - Android may delay background sync to save battery, and the ring has to be nearby.
+- The app recognizes your ring by its Bluetooth address. The ring's protocol has no known password or key, so someone nearby with the right equipment could imitate the ring and send false readings, or possibly read the ring itself.
 - The app can't read the ring's clock directly. It compares the newest reading with your phone's time, so it's only accurate to about 30 minutes.
 - Set the ring's clock after travel, a daylight saving change or a flat battery.
 

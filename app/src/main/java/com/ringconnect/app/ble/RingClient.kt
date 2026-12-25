@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.first
 import java.time.LocalDateTime
 import java.util.UUID
 
-class RingException(message: String) : Exception(message)
+/** [logged] is what goes in the diagnostic log, for messages that name a device. */
+class RingException(message: String, val logged: String = message) : Exception(message)
 
 data class FoundRing(val address: String, val name: String, val rssi: Int)
 
@@ -183,6 +184,7 @@ class RingClient(private val context: Context, private val log: DiagnosticLog) {
             val frame = withTimeoutOrNull(10_000) { frames.receive() }
                 ?: throw RingException("The ring stopped answering while reading ${kind.name.lowercase()}.")
             val state = download.accept(frame)
+            if (state === HistoryDownload.State.TooLong) throw RingException("The ring sent more ${kind.name.lowercase()} data than expected.")
             if (state === HistoryDownload.State.Waiting) continue
             if (download.needsReply) send(Commands.historyReceived())
             return state

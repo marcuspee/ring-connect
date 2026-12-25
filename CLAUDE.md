@@ -7,7 +7,7 @@ Goal: sync stored steps, heart rate, SpO2, breathing rate, estimated blood press
 The earlier plan to add the ring to Gadgetbridge is no longer being followed. `docs/PLAN.md`, `docs/driver-anatomy.md` and `docs/build-notes.md` are kept for reference only.
 
 ## Status
-Version 0.6.0, the first public release. The user reported that everything works on their real ring in 0.5.0 (2026-12-25). The work now is mostly UI and default settings, not new ring features.
+0.6.0 is the first public release. 0.6.1 adds the fixes from a security audit of 0.6.0. The user reported (2026-12-25) that the app works great with their real ring on a Samsung Fold 5, and is still testing sleep. The work now is mostly UI and default settings, not new ring features.
 
 - Ring BLE name: `BROOKSTONE ####` (four-digit suffix; actual value kept out of this public repo).
 - The ring uses the YCBT protocol, CONFIRMED on the real ring. `docs/protocol.md` lists every protocol fact, its source and its status.
@@ -57,6 +57,9 @@ Version 0.6.0, the first public release. The user reported that everything works
 - Background sync may only send the device info, history and block-end commands above, never measure. It starts only after the user has synced the ring by hand once, and the user can turn it off.
 - Label every protocol claim as CONFIRMED (seen in a capture or in a diagnostic log from the real ring) or HYPOTHESIS.
 - Keep the app without the INTERNET permission.
+- Never put a device's name or address in the diagnostic log. If an error names a device, give `RingException` a `logged` text without it.
+- Anything new that stores readings must also be removed by `RingRepository.deleteData()`. Share files only through `fileToShare()`.
+- Keep app data out of backups and phone-to-phone transfers (`data_extraction_rules.xml`).
 
 ## Code
 - Kotlin, Jetpack Compose, SQLite, Health Connect client. Package `com.ringconnect.app` under `app/src/main/java`.
@@ -68,6 +71,7 @@ Version 0.6.0, the first public release. The user reported that everything works
 - Never commit, print or upload the key or its password. Never replace the key: updates signed with another one won't install.
 - Before sending an APK, check that its certificate SHA-256 is `27811135c794d656753a89a0085a632146c5e82178152c807fe85a4eaac16d08`.
 - 0.6.0 was also signed with a key handover (APK Signature Scheme v3 lineage), so it installs over the user's earlier debug builds. Later releases don't need that.
+- After changing a library or plugin version, update `gradle/verification-metadata.xml` (command in `README.md`). The macOS and Windows `aapt2` jars, and some parent files Gradle misses, have to be added by hand. Prove it with a build from an empty cache (`gradle -g <new folder>`).
 - Raise `versionCode` and `versionName` for every release after 0.6.0.
 - Claude can't create GitHub releases from a cloud session. Give the user the APK, the notes and a pre-filled release link.
 
