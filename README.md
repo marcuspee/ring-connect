@@ -1,9 +1,6 @@
 # Ring Connect
 
 An Android app that syncs a Brookstone Smart Ring straight to your phone, with no account, subscription or internet access.
-It may also work with other rings that use the same Bluetooth protocol, called YCBT.
-# Why This Exists
-This exists because I got this nice, affordable Brookstone Smart Ring for Christmas and I didn't want to pay for a subscription to get basic health data out of it, and the included app was out of date and does not share data with "Health Connect" on my Samsung device. Hence with the help of Claude Code, this project was born, primarily to serve me - but I am not closing this off from the public!
 
 **[Download the latest APK](https://github.com/marcuspee/ring-connect/releases/latest)** · Android 9 or later
 
@@ -15,6 +12,10 @@ This exists because I got this nice, affordable Brookstone Smart Ring for Christ
 </p>
 
 The screenshots use made-up data.
+
+## Why This Exists
+
+This exists because I got this nice, affordable Brookstone Smart Ring for Christmas and I didn't want to pay for a subscription to get basic health data out of it, and the included app was out of date and does not share data with "Health Connect" on my Samsung device. Hence with the help of Claude Code, this project was born, primarily to serve me - but I am not closing this off from the public!
 
 ## Features
 
@@ -36,7 +37,9 @@ The screenshots use made-up data.
 - CSV export
 
 **Privacy**
-- Everything stays on your phone. The app doesn't have permission to use the internet.
+- Everything stays on your phone unless you share it. The app doesn't have permission to use the internet.
+- The app's data is left out of Android's backups and phone-to-phone transfers, so it won't follow you to a new phone. Export a CSV or use Health Connect to keep it.
+- **Delete data from this phone** removes the readings, exports and log saved in the app. Data already in Health Connect stays there.
 - The app never sends delete, reset or firmware commands to the ring. The only setting it changes is the clock, and only when you ask it to.
 
 ### What to know about accuracy
@@ -47,46 +50,19 @@ This app is for general wellness. It isn't a medical device.
 - Blood pressure is only an estimate. Don't use it for health decisions.
 - Sleep stages, distance and calories haven't been compared with the original app yet.
 
-## Supported rings
+## Supported ring
 
-| Ring | Original app | Status |
-|---|---|---|
-| Brookstone Smart Ring Health Tracker (Bluetooth name `BROOKSTONE ####`) | Health Ring | **Works.** The only ring this app has been tested on |
-| R10M, R99 (calls itself R11M), and Colmi or Yawell rings sold with the SmartHealth app | SmartHealth | **May work.** Other projects report that they use YCBT ([1], [2]) |
-| TK5, DL110 family | SmartHealth or YCBT Life | **May work.** Reported to use YCBT ([1], [3]) |
-| Colmi R02, R03, R06, R09, R10 and others sold with the QRing app | QRing | **Not supported.** They use a different protocol |
-| Oura, Ultrahuman, RingConn, Samsung | Their own apps | **Not supported** |
+Ring Connect is made for Brookstone smart rings. It has been tested on the Brookstone Smart Ring Health Tracker,
+which shows up in Bluetooth as `BROOKSTONE` and four digits.
 
-**Go by the original app, not the model name.** The same model can be sold with different firmware: an R10 made for SmartHealth may work,
-but an R10 made for QRing won't.
-
-To check your ring, add it in the app. Ring Connect looks for the YCBT Bluetooth service (`be940000-7333-be46-b7ae-689e71722bd5`)
-and tells you if the ring doesn't have it. This check only reads from the ring. A ring that passes could still store some data differently,
-so compare the first few days with its original app.
-
-### Chips
-
-What matters is the firmware's protocol, not the chip. We don't know which chip the Brookstone ring uses.
-Other projects report YCBT on rings with several chips, and they don't always agree:
-
-| Chip | Reported in |
-|---|---|
-| Realtek RTL8762 family | Colmi and Yawell SmartHealth rings ([1]). QRing versions use it too, and those aren't supported |
-| JieLi | TK5, exact chip unknown ([1]), and R99, as AC632N ([2]) |
-| Nordic nRF52 | R99. The same source also says JieLi ([2]) |
-| Actions ATS8266 | DL110 family ([3]) |
-
-[1]: https://sakshambhutani.xyz/PulseLoopiOS/hardware/
-[2]: https://github.com/Germangalia/vitals-smart-ring-app
-[3]: https://ringlo-c971b.web.app/
-
-Tried it on another ring? [Open an issue](https://github.com/marcuspee/ring-connect/issues) and say whether it worked.
+When you add a ring, the app first checks that it uses the Bluetooth protocol it understands, called YCBT, and tells you if it doesn't.
+This check only reads from the ring. Other brands aren't supported.
 
 ## Install
 
 1. On your phone, open the [latest release](https://github.com/marcuspee/ring-connect/releases/latest) and download the `.apk` file.
 2. Open the file. If Android asks, allow your browser or file manager to install unknown apps. On a Samsung phone, you may need to turn off Auto Blocker first.
-3. Close Health Ring, SmartHealth, Ringlo, Gadgetbridge and any other app that uses the ring. A ring talks to one app at a time.
+3. Close any other app that uses the ring, including the one it came with. A ring talks to one app at a time.
 4. Open Ring Connect, go to the **Ring** tab and tap **Search**. Allow the permission it asks for, then choose your ring.
 5. Tap **Sync**. Background sync starts after this first sync.
 6. To use Health Connect, turn it on in the **Ring** tab and allow the data you want to send. Tap **Review data sent** to change it later.
@@ -116,6 +92,13 @@ To run the tests, which also draw every screen into `app/build/screens`:
 gradle :app:testDebugUnitTest
 ```
 
+Gradle checks every library it downloads against `gradle/verification-metadata.xml`. After changing a version, update the list and
+review what changed. Gradle can miss a few parent files, so finish with a normal build from another empty cache (`-g`) and add any it reports:
+
+```sh
+gradle -g /tmp/empty-gradle-cache --write-verification-metadata sha256 :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintRelease
+```
+
 `gradle :app:assembleRelease` makes an unsigned APK unless you add your own key in `signing/`, which is never committed.
 
 Your own build is signed with your own key, so Android won't install it over the released APK. Export your data as CSV, then uninstall
@@ -124,6 +107,7 @@ the released app first. Uninstalling deletes the data the app has saved on your 
 ## Limits
 
 - Android may delay background sync to save battery, and the ring has to be nearby.
+- The app recognizes your ring by its Bluetooth address. The ring's protocol has no known password or key, so someone nearby with the right equipment could imitate the ring and send false readings, or possibly read the ring itself.
 - The app can't read the ring's clock directly. It compares the newest reading with your phone's time, so it's only accurate to about 30 minutes.
 - Set the ring's clock after travel, a daylight saving change or a flat battery.
 

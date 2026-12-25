@@ -268,7 +268,7 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
     if (state.ring == null) {
         item("find") {
             Panel("Find your ring") {
-                Note("Close Ringlo, Gadgetbridge and the Health Ring app first. A ring connects to one app at a time.")
+                Note("Close any other app that uses your ring first, including the one it came with. A ring connects to one app at a time.")
                 Button(actions.scan, Modifier.padding(top = 12.dp), enabled = !state.scanning && state.busy == null) {
                     Text(if (state.scanning) "Searching…" else "Search")
                 }
@@ -309,7 +309,7 @@ private fun LazyListScope.ring(state: UiState, actions: Actions) {
             TextButton(actions.shareCsv) { Text("Export as CSV") }
             TextButton({ confirm = true }) { Text("Delete data from this phone") }
         }
-        if (confirm) Confirm("Delete all data?", "This removes everything synced to this phone. It doesn't erase the ring.", "Delete", { confirm = false }, actions.deleteData)
+        if (confirm) Confirm("Delete all data?", "This removes every reading, export and log saved in this app. The ring isn't erased, so the next sync brings back what it still holds. Data in Health Connect stays there.", "Delete", { confirm = false }, actions.deleteData)
     }
     item("log") {
         Panel("Diagnostics") {

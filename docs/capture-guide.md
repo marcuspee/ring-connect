@@ -9,7 +9,7 @@ the ring before session C.
 
 ## Before you start
 
-- A ring accepts one connection at a time. Disconnect it in Gadgetbridge and force-stop Ringlo
+- A ring accepts one connection at a time. Disconnect it in Gadgetbridge and force-stop other ring apps
   before opening the stock app, and the reverse.
 - Until captures are finished, sync as little as possible. Some trackers erase history once an
   app has read it. We don't yet know whether this one does.

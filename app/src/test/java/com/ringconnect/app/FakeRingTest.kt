@@ -52,7 +52,7 @@ class FakeRingTest {
         val deadline = System.currentTimeMillis() + 20_000
         while (!result.isCompleted) {
             check(System.currentTimeMillis() < deadline) { "stuck:\n${log.text()}" }
-            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20))
             val g = shadowOf(adapter.getRemoteDevice(address)).bluetoothGatts.lastOrNull()
             if (g != null && g !== gatt) {
                 gatt = g
@@ -191,5 +191,32 @@ class FakeRingTest {
             }
         }, repo.log) { repo.sync(address) }
         assertEquals(listOf(70), repo.store.heart(0, Long.MAX_VALUE).map { it.bpm })
+    }
+
+    @Test fun unsupportedDeviceIsNotNamedInTheLog() {
+        val app = context as RingApp
+        val model = MainViewModel(app)
+        playRing("ab340000", { emptyList() }, app.repository.log) {
+            withContext(Dispatchers.Main) { model.pair(FoundRing(address, "Sam's watch", -50)) }
+            while (model.state.value.message == null) delay(20)
+        }
+        assertTrue(model.state.value.message!!.startsWith("Sam's watch doesn't use"))
+        assertTrue("YCBT" in app.repository.log.text())
+        assertFalse("Sam" in app.repository.log.text())
+    }
+
+    @Test fun syncByHandHasATimeLimit() {
+        val repo = repoWithRing()
+        repo.syncLimit = 1_500
+        val error = playRing("be940000", { emptyList() }, repo.log) { runCatching { repo.sync(address) }.exceptionOrNull() }
+        assertEquals("The ring took too long to answer. Try again.", error!!.message)
+        assertEquals(1L, repo.lastSync)
+    }
+
+    @Test fun ringThatSendsTooMuchIsStopped() {
+        val error = withFakeRing("be940000", { f ->
+            if (f.group == 5 && f.command == 6) listOf(Frame(5, 6, byteArrayOf(1, 0))) + List(270) { Frame(5, 0x15, ByteArray(4000)) } else emptyList()
+        }) { c -> c.connect(address); c.openSession(); runCatching { c.history(HistoryKind.HEART) }.exceptionOrNull() }
+        assertEquals("The ring sent more heart data than expected.", error!!.message)
     }
 }

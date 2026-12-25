@@ -19,8 +19,8 @@ android {
         applicationId = "com.ringconnect.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.6.1"
     }
     signingConfigs {
         if (signingFile.exists()) create("release") {
@@ -53,6 +53,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") { because("Health Connect asks for a version affected by CVE-2026-102554") }
+    }
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")

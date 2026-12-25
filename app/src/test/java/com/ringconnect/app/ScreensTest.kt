@@ -124,6 +124,12 @@ class ScreensTest {
             Tab.RING, "Review data sent", "Heart rate variability", "Sleep", actions = Actions(setHealthPoint = { p, on -> set += p to on }))
         org.junit.Assert.assertEquals(listOf(HealthPoint.HRV to true, HealthPoint.SLEEP to false), set)
     }
+    @Test @Config(qualifiers = "w400dp-h880dp-xhdpi") fun deleteAll() {
+        var deleted = false
+        draw("delete", state, Tab.RING, "Delete data from this phone", actions = Actions(deleteData = { deleted = true }))
+        org.junit.Assert.assertFalse(deleted) // Only after confirming.
+    }
+    @Test @Config(qualifiers = "w400dp-h880dp-night-xhdpi") fun deleteAllDark() = draw("delete-dark", state, Tab.RING, "Delete data from this phone")
     @Test fun firstRun() = draw("first-run", UiState(day = DaySummary(today, null, 0, 0, emptyList(), emptyList(), emptyList())), Tab.RING)
     @Test fun emptyDay() = draw("empty", state.copy(busy = "Reading sleep", day = DaySummary(today, null, 0, 0, emptyList(), emptyList(), emptyList())), Tab.DAY)
 }
